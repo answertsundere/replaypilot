@@ -179,15 +179,39 @@ def test_quotes_truncation_and_cite_scrub():
     print("PASS test_quotes_truncation_and_cite_scrub")
 
 
+def test_dual_loop_and_pyramid_playbook():
+    brain = {
+        "goal": "AI era moats",
+        "budget_min": 120,
+        "phase": 4,
+        "wave_index": 5,
+        "directions": [{"id": "D1", "title": "Profit pool", "status": "deep_dive", "depth": 1, "visits": 2, "t1_hits": 2}],
+        "hypotheses": [{"id": "H1", "direction_id": "D1", "status": "supported", "confidence": 80, "statement": "Retention locks margin.", "supporting": ["E1"]}],
+        "questions": [],
+        "evidence": [{"id": f"E{i}", "direction_id": "D1", "tier": "T1", "url": f"https://d{i}.example/a", "claim": f"fact {i}", "provenance_verified": True} for i in range(1, 18)],
+        "red_team_logs": [{"id": "RT1"}],
+    }
+    wm = research_engine.run_wave_meta_optimizer(brain, research_engine.DEFAULT_GENOME, current_step=20, elapsed_sec=1200, budget_sec=7200)
+    assert "第二环：结论驱动的五维方案衍生与自毁检验" in wm["wave_brief"]
+    fb = research_editorial._fallback_strategic_playbook(brain, {"headline": "Test Headline", "key_findings": [], "pitfalls": [], "recommendation": {"steps": ["s1"]}})
+    assert fb["bluf_card"]["verdict"]
+    brief = {"headline": "H", "executive_summary": "S", "executive_paragraphs": ["S"], "key_findings": [], "pitfalls": [], "recommendation": {}, "chapters": [], "strategic_playbook": fb, "_source": "llm"}
+    html = research_templates.render_editorial_report_html(brain, research_engine.DEFAULT_GENOME, research_engine.evaluate_run(brain, steps_count=20), brief, "Title", "Sub")
+    assert 'id="sec-bluf"' in html and 'id="sec-playbook"' in html
+    assert html.index('id="sec-bluf"') < html.index('class="kpis"')
+    print("PASS test_dual_loop_and_pyramid_playbook")
+
+
 def main():
     test_editor_model_routing()
     test_editor_independent_endpoint_cross_origin()
     test_zero_fallback_markdown_rescue()
     test_quotes_truncation_and_cite_scrub()
+    test_dual_loop_and_pyramid_playbook()
     test_genome_browser_first_union()
     test_stage_and_line_cap()
     test_run_manager_isolation()
-    print("ALL v0.56.0 RESEARCH TESTS PASS (7/7)")
+    print("ALL v0.57.0 RESEARCH TESTS PASS (8/8)")
 
 
 if __name__ == "__main__":

@@ -1830,6 +1830,26 @@ def compute_research_phase(
     return {"phase": phase, "phase_name": name, "targets": tgt, "min_t1_p2": min_t1_p2, "t1_count": t1_count}
 
 
+def _solution_loop_coverage(brain: dict[str, Any]) -> dict[str, Any]:
+    """Check whether second-order solution derivation axes are covered across directions/questions."""
+    axes = {
+        "how": ("落地", "路径", "方案", "执行", "框架", "机制", "playbook", "how", "roadmap", "实施", "动作"),
+        "benchmark": ("标杆", "案例", "对标", "竞品", "参考", "复盘", "benchmark", "case", "迁移", "成败"),
+        "stress": ("反例", "证伪", "击穿", "伪护城河", "失效", "局限", "风险", "stress", "falsif", "脆"),
+        "whitespace": ("非共识", "盲区", "白地", "未定价", "机会", "套利", "蓝海", "white space", "contrarian"),
+        "scenario": ("推演", "情景", "未来", "预测", "预警", "哨兵", "拐点", "scenario", "forecast", "trigger"),
+    }
+    texts = [
+        f"{d.get('title') or ''} {d.get('rationale') or ''}" for d in (brain.get("directions") or [])
+    ] + [
+        f"{q.get('question') or ''}" for q in (brain.get("questions") or [])
+    ]
+    blob = "\n".join(texts).lower()
+    hit = [k for k, kws in axes.items() if any(w in blob for w in kws)]
+    missing = [k for k in axes if k not in hit]
+    return {"covered": len(hit), "hit": hit, "missing": missing}
+
+
 def check_convergence_gate(
     brain: dict[str, Any],
     genome: dict[str, Any] | None = None,
@@ -1973,6 +1993,18 @@ def check_convergence_gate(
                     "ids": u_ids,
                     "detail": f"仍有 {len(under_cov)} 个活跃 L1 模块实读证据不足 2 条（{', '.join(u_ids)}），请均衡深挖所有模块。",
                 })
+    if budget_min >= 90 and len(evs) >= min_ev and len(rt_logs) >= min_rt and not brain.get("solution_loop_done"):
+        sol_cov = _solution_loop_coverage(brain)
+        if sol_cov["covered"] < 2:
+            blockers.append({
+                "kind": "solution_derivation_gap",
+                "count": 2 - sol_cov["covered"],
+                "ids": sol_cov["missing"],
+                "detail": (
+                    f"第二环「结论驱动的方案衍生与自毁检验」覆盖不足（{sol_cov['covered']}/5 维），"
+                    "请围绕当前核心结论继续派生二阶方向并实读取证：落地执行机制 / 标杆正反拆解（可抄 vs 不可抄）/ 方案自毁反攻 / 非共识白地打法 / 2–5 年多情景推演。"
+                ),
+            })
     # Phase 4 budget utilization escalation for long-budget research (>=45m)
     wave_no = int(brain.get("wave_index") or 1)
     min_waves_long = 8 if budget_min >= 240 else (4 if budget_min >= 120 else 3)
@@ -2131,6 +2163,17 @@ def run_wave_meta_optimizer(
         lines.append("■ 已降级浏览器优先域名（勿再 web_fetch）：" + ", ".join(brain["demoted_hosts"][:8]))
     if brain.get("unreachable_hosts"):
         lines.append("■ 本轮网络不可达黑名单（严禁再用 browser_open/web_fetch，改搜镜像或 GitHub）：" + ", ".join(brain["unreachable_hosts"][:8]))
+    if len(evs) >= max(8, gate["targets"]["min_ev"] // 2) or gate["phase"] >= 3:
+        sol_cov = _solution_loop_coverage(brain)
+        lines.append(
+            f"\n■ 第二环：结论驱动的五维方案衍生与自毁检验（已覆盖 {sol_cov['covered']}/5 维 · 缺口：{', '.join(sol_cov['missing']) or '无'}）："
+            "\n  别只停在诊断问题！围绕刚形成的核心结论继续递归派生 5 类二阶子方向并实读取证："
+            "① 落地机制拆解（How：最小可行路径、成本与周期门槛）；"
+            "② 标杆正反解剖（Who：真实成败案例中可迁移机制 vs 绝对不可抄基因）；"
+            "③ 方案自毁红队（凭什么它是真最优解/真壁垒？技术或周期再快 10 倍会不会被击穿？）；"
+            "④ 市场未定价的非共识白地打法（必须有早期信号或跨行业锚点）；"
+            "⑤ 2–5 年多情景未来推演与可公开追踪的预警哨兵。"
+        )
     lines.append(
         "\n■ 本波效率要求：1) 宽并发取证——一次并行发多条 web_search 或用 web_fetch_batch(最多 6 个 URL)；"
         "2) 实读验真——T1 证据必须先经 web_fetch/web_fetch_batch/browser_read 实读全文，否则会被自动降级为 T3；"

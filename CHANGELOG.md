@@ -2,6 +2,12 @@
 
 All notable changes to BrowserPilot / ReplayPilot are documented here.
 
+## v0.57.0 — Dual-Loop Recursive Research Engine & Pyramid Playbook Report
+
+- **Dual-Loop Recursive Research (`server/research_engine.py`)**: adds `_solution_loop_coverage()` and 5-dimension second-order derivation directives (`how` / `benchmark` / `stress` / `whitespace` / `scenario`) to `run_wave_meta_optimizer()`, plus `solution_derivation_gap` gating for long runs (`budget_min >= 90`) so research doesn't stop at diagnosis.
+- **Stage 2.5 Strategic Playbook (`server/research_editorial.py`)**: adds `synthesize_strategic_playbook()` producing topic-agnostic, evidence-grounded `bluf_card`, phased `how_to_execute`, `benchmark_teardowns` (transferable vs non-transferable), `solution_stress_test` (`真壁垒` / `阶段性窗口` / `易被击穿`), `white_space_plays`, and 2–5 year `future_scenarios` with no-regret moves and public early-warning triggers.
+- **Pyramid Report UI (`server/research_templates.py`)**: puts the **30-second Executive BLUF Card** right below the hero before KPIs, removes duplicate recommendation boxes, adds full Section **04 Deep Solution, Benchmarks & Future Scenarios** with responsive dark/light grids and updated TOC + Markdown export.
+
 ## v0.56.0 — Independent Editor Endpoint (`editor_ai_url` / `editor_api_key`) & Version Bump
 
 - **Dedicated report-writing endpoint (`server/ext_api.py`, `extension/options.html`, `extension/options.js`)**: adds `editor_ai_url`, `editor_api_key`, and `editor_protocol` (also via `BP_EDITOR_AI_URL` / `BP_EDITOR_API_KEY` / `BP_EDITOR_PROTOCOL`) so you can run daily research on a fast/local model while routing final Editorial v3 report synthesis to a separate cloud endpoint and model.

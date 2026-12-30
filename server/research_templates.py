@@ -300,16 +300,49 @@ def render_editorial_report_html(
         )
         kfs_html = f'<div class="sub-hd">关键洞察速览</div><div class="kf-grid">{kf_cards}</div>'
 
+    pb = brief.get("strategic_playbook") if isinstance(brief.get("strategic_playbook"), dict) else {}
+    bc = pb.get("bluf_card") if isinstance(pb.get("bluf_card"), dict) else {}
+    has_pb_how = bool(pb.get("how_to_execute"))
+    has_playbook = bool(
+        pb.get("how_to_execute") or pb.get("benchmark_teardowns")
+        or pb.get("solution_stress_test") or pb.get("white_space_plays")
+        or ((pb.get("future_scenarios") or {}).get("scenarios"))
+    )
+
+    bluf_html = ""
+    if bc and (bc.get("verdict") or bc.get("do_now") or bc.get("cut_now")):
+        proofs_li = "".join(f'<span class="bluf-proof">{_render_inline_md(x, known_eids)}</span>' for x in (bc.get("hard_proofs") or [])[:3])
+        do_li = "".join(f'<li>{_render_inline_md(x, known_eids)}</li>' for x in (bc.get("do_now") or [])[:3])
+        cut_li = "".join(f'<li>{_render_inline_md(x, known_eids)}</li>' for x in (bc.get("cut_now") or [])[:3])
+        bet_txt = _render_inline_md(bc.get("asymmetric_bet") or "详见第四部分非共识白地打法。", known_eids)
+        bluf_html = (
+            f'<section id="sec-bluf" class="bluf-card">'
+            f'<div class="bluf-eyebrow">30 秒核心拍板 · BOTTOM LINE UP FRONT</div>'
+            f'<div class="bluf-verdict">{_render_inline_md(bc.get("verdict") or brief.get("headline") or rpt_title, known_eids)}</div>'
+            + (f'<div class="bluf-proofs">{proofs_li}</div>' if proofs_li else "")
+            + f'<div class="bluf-grid">'
+            f'<div class="bluf-col bluf-do"><div class="bluf-cl">立刻推进</div><ul>{do_li}</ul></div>'
+            f'<div class="bluf-col bluf-cut"><div class="bluf-cl">立刻砍掉</div><ul>{cut_li}</ul></div>'
+            f'<div class="bluf-col bluf-bet"><div class="bluf-cl">非共识押注</div><p>{bet_txt}</p></div>'
+            f'</div></section>'
+        )
+
+    rec_card_html = ""
+    if not has_pb_how:
+        rec_card_html = (
+            f'<div class="rec-card">'
+            f'<div class="rec-eyebrow">RECOMMENDED ACTION</div>'
+            f'<div class="rec-title">{_render_inline_md(rec.get("title") or "推荐落地路径", known_eids)}</div>'
+            f'<p class="rec-sum">{_render_inline_md(rec.get("summary") or "", known_eids)}</p>'
+            + (f'<ol class="rec-steps">{rec_steps_html}</ol>' if rec_steps_html else "")
+            + f'</div>'
+        )
+
     exec_sec_html = (
         f'<section id="sec-exec" class="sec">'
-        f'<h2><span class="sec-no">01</span>核心结论、关键洞察与行动建议</h2>'
+        f'<h2><span class="sec-no">01</span>核心洞察与常见误区</h2>'
         f'{kfs_html}'
-        f'<div class="rec-card">'
-        f'<div class="rec-eyebrow">RECOMMENDED ACTION</div>'
-        f'<div class="rec-title">{_render_inline_md(rec.get("title") or "推荐落地路径", known_eids)}</div>'
-        f'<p class="rec-sum">{_render_inline_md(rec.get("summary") or "", known_eids)}</p>'
-        + (f'<ol class="rec-steps">{rec_steps_html}</ol>' if rec_steps_html else "")
-        + f'</div>'
+        f'{rec_card_html}'
         + pitfalls_html
         + f'</section>'
     )
@@ -386,6 +419,116 @@ def render_editorial_report_html(
             f'<h2><span class="sec-no">03</span>定量对比与算账</h2>'
             f'{dm_html}{quant_charts_html}{calc_logs_html}'
             f'</section>'
+        )
+
+    playbook_sec_html = ""
+    pb_toc_items = []
+    if has_playbook:
+        pb_parts = []
+        if pb.get("how_to_execute"):
+            pb_toc_items.append(("pb-how", "4.1 落地执行蓝图"))
+            h_cards = "".join(
+                f'<div class="pb-phase">'
+                f'<div class="pb-ph-tag">{_esc(it.get("phase") or "阶段")}</div>'
+                f'<div class="pb-ph-obj">{_render_inline_md(it.get("objective") or "", known_eids)}</div>'
+                + (f'<ul class="pb-list">{"".join(f"<li>{_render_inline_md(a, known_eids)}</li>" for a in (it.get("actions") or []))}</ul>' if it.get("actions") else "")
+                + f'<div class="pb-ph-meta">'
+                + (f'<div><b>门槛/预算：</b>{_render_inline_md(it.get("threshold"), known_eids)}</div>' if it.get("threshold") else "")
+                + (f'<div><b>验收指标：</b>{_render_inline_md(it.get("kpi"), known_eids)}</div>' if it.get("kpi") else "")
+                + f'</div></div>'
+                for it in pb["how_to_execute"][:4]
+            )
+            pb_parts.append(f'<div id="pb-how" class="pb-block"><h3 class="pb-h3">4.1 可落地执行蓝图（从战略到底层动作）</h3><div class="pb-phase-grid">{h_cards}</div></div>')
+
+        if pb.get("benchmark_teardowns"):
+            pb_toc_items.append(("pb-bench", "4.2 标杆正反拆解"))
+            b_rows = "".join(
+                f'<tr><td class="pb-ent"><b>{_esc(it.get("entity"))}</b>'
+                + (f' {_render_inline_md(it.get("cite"), known_eids)}' if it.get("cite") else "")
+                + f'</td><td>{_render_inline_md(it.get("what_they_built") or "", known_eids)}</td>'
+                f'<td>{_render_inline_md(it.get("outcome") or "", known_eids)}</td>'
+                f'<td class="pb-ok">{_render_inline_md(it.get("transferable") or "", known_eids)}</td>'
+                f'<td class="pb-no">{_render_inline_md(it.get("non_transferable") or "", known_eids)}</td></tr>'
+                for it in pb["benchmark_teardowns"][:6]
+            )
+            pb_parts.append(
+                f'<div id="pb-bench" class="pb-block"><h3 class="pb-h3">4.2 市场标杆正反拆解矩阵（可抄 vs 不可抄）</h3>'
+                f'<div class="panel tbl-panel"><div class="tbl-scroll"><table>'
+                f'<thead><tr><th>标杆案例</th><th>建了什么</th><th>真实结果</th><th>可复制机制</th><th>不可复制基因 / 陷阱</th></tr></thead>'
+                f'<tbody>{b_rows}</tbody></table></div></div></div>'
+            )
+
+        if pb.get("solution_stress_test"):
+            pb_toc_items.append(("pb-stress", "4.3 方案自毁审计"))
+            st_cls = {"真壁垒": "ok", "阶段性窗口": "warn", "易被击穿": "bad"}
+            s_cards = "".join(
+                f'<div class="pb-stress">'
+                f'<div class="pb-st-hd"><b>{_render_inline_md(it.get("moat_or_lever") or "", known_eids)}</b>'
+                f'<span class="pb-pill pb-pill-{st_cls.get(str(it.get("verdict") or ""), "warn")}">{_esc(it.get("verdict") or "阶段性窗口")}</span></div>'
+                f'<div class="pb-st-cols">'
+                f'<div><span class="pb-mini ok">成立依据</span><p>{_render_inline_md(it.get("why_it_holds") or "", known_eids)}</p></div>'
+                f'<div><span class="pb-mini bad">击穿路径（自毁检验）</span><p>{_render_inline_md(it.get("how_it_breaks") or "", known_eids)}</p></div>'
+                f'</div></div>'
+                for it in pb["solution_stress_test"][:5]
+            )
+            pb_parts.append(f'<div id="pb-stress" class="pb-block"><h3 class="pb-h3">4.3 方案自毁审计（凭什么它是真护城河 / 最优解？）</h3><div class="pb-stress-list">{s_cards}</div></div>')
+
+        if pb.get("white_space_plays"):
+            pb_toc_items.append(("pb-ws", "4.4 非共识白地打法"))
+            w_cards = "".join(
+                f'<div class="pb-ws">'
+                f'<div class="pb-ws-t">{_render_inline_md(it.get("title") or "", known_eids)}</div>'
+                f'<div class="pb-ws-r"><b>主流盲区：</b>{_render_inline_md(it.get("consensus_blindspot") or "", known_eids)}</div>'
+                f'<div class="pb-ws-r"><b>具体打法：</b>{_render_inline_md(it.get("play") or "", known_eids)}</div>'
+                f'<div class="pb-ws-r"><b>早期信号：</b>{_render_inline_md(it.get("early_signal") or "", known_eids)}</div>'
+                + (f'<div class="pb-ws-risk"><b>关键风险：</b>{_render_inline_md(it.get("risk") or "", known_eids)}</div>' if it.get("risk") else "")
+                + f'</div>'
+                for it in pb["white_space_plays"][:4]
+            )
+            pb_parts.append(f'<div id="pb-ws" class="pb-block"><h3 class="pb-h3">4.4 非共识白地打法（市场尚未充分定价的机会）</h3><div class="pb-ws-grid">{w_cards}</div></div>')
+
+        fs = pb.get("future_scenarios") if isinstance(pb.get("future_scenarios"), dict) else {}
+        if fs.get("scenarios") or fs.get("no_regret_moves") or fs.get("early_warnings"):
+            pb_toc_items.append(("pb-future", "4.5 未来情景与哨兵"))
+            sc_cards = "".join(
+                f'<div class="pb-sc">'
+                f'<div class="pb-sc-hd"><b>{_esc(it.get("name"))}</b>'
+                + (f'<span class="pb-prob">{_esc(it.get("probability"))}</span>' if it.get("probability") else "")
+                + f'</div>'
+                f'<div class="pb-ws-r"><b>触发变量：</b>{_render_inline_md(it.get("trigger") or "", known_eids)}</div>'
+                f'<div class="pb-ws-r"><b>格局演化：</b>{_render_inline_md(it.get("winners_losers") or "", known_eids)}</div>'
+                f'<div class="pb-ws-r"><b>应对策略：</b>{_render_inline_md(it.get("response") or "", known_eids)}</div>'
+                f'</div>'
+                for it in (fs.get("scenarios") or [])[:3]
+            )
+            nr_html = (
+                f'<div class="pb-nr"><b>全情景无悔动作：</b>'
+                f'<ul>{"".join(f"<li>{_render_inline_md(x, known_eids)}</li>" for x in (fs.get("no_regret_moves") or [])[:4])}</ul></div>'
+                if fs.get("no_regret_moves") else ""
+            )
+            ew_rows = "".join(
+                f'<tr><td><b>{_render_inline_md(w.get("signal") or "", known_eids)}</b></td>'
+                f'<td>{_render_inline_md(w.get("threshold") or "", known_eids)}</td>'
+                f'<td>{_render_inline_md(w.get("action") or "", known_eids)}</td></tr>'
+                for w in (fs.get("early_warnings") or [])[:5]
+            )
+            ew_html = (
+                f'<div class="panel tbl-panel" style="margin-top:12px"><div class="panel-hd">可公开盯盘的早期预警哨兵</div>'
+                f'<div class="tbl-scroll"><table><thead><tr><th>监测指标</th><th>转向触发阈值</th><th>立刻执行的转向动作</th></tr></thead>'
+                f'<tbody>{ew_rows}</tbody></table></div></div>'
+                if ew_rows else ""
+            )
+            pb_parts.append(
+                f'<div id="pb-future" class="pb-block"><h3 class="pb-h3">4.5 未来 2–5 年多情景推演与预警哨兵</h3>'
+                + (f'<div class="pb-sc-grid">{sc_cards}</div>' if sc_cards else "")
+                + nr_html + ew_html + f'</div>'
+            )
+
+        playbook_sec_html = (
+            f'<section id="sec-playbook" class="sec pb-sec">'
+            f'<h2><span class="sec-no">04</span>深度解决方案、标杆拆解与未来推演</h2>'
+            + "".join(pb_parts)
+            + f'</section>'
         )
 
     hyp_meter = _hyp_confidence_meter_html(hyps)
@@ -561,15 +704,47 @@ def render_editorial_report_html(
                     md_lines.append(f"- {bl}")
             if ch.get("pull_quote"):
                 md_lines.append(f"\n> 💡 {ch.get('pull_quote')}")
+    if has_playbook:
+        md_lines.extend(["", "## 04 深度解决方案、标杆拆解与未来推演"])
+        if pb.get("how_to_execute"):
+            md_lines.append("### 4.1 可落地执行蓝图")
+            for it in pb["how_to_execute"][:4]:
+                md_lines.append(f"- **{it.get('phase')} · {it.get('objective')}**（门槛：{it.get('threshold')}｜KPI：{it.get('kpi')}）")
+                for a in (it.get("actions") or []):
+                    md_lines.append(f"  - {a}")
+        if pb.get("benchmark_teardowns"):
+            md_lines.append("\n### 4.2 标杆正反拆解")
+            for it in pb["benchmark_teardowns"][:6]:
+                md_lines.append(f"- **{it.get('entity')}**：{it.get('what_they_built')} → {it.get('outcome')} ｜ 可抄：{it.get('transferable')} ｜ 不可抄：{it.get('non_transferable')}")
+        if pb.get("solution_stress_test"):
+            md_lines.append("\n### 4.3 方案自毁审计")
+            for it in pb["solution_stress_test"][:5]:
+                md_lines.append(f"- **[{it.get('verdict')}] {it.get('moat_or_lever')}**：成立：{it.get('why_it_holds')} ｜ 击穿：{it.get('how_it_breaks')}")
+        if pb.get("white_space_plays"):
+            md_lines.append("\n### 4.4 非共识白地打法")
+            for it in pb["white_space_plays"][:4]:
+                md_lines.append(f"- **{it.get('title')}**：盲区={it.get('consensus_blindspot')} ｜ 打法={it.get('play')} ｜ 锚点={it.get('early_signal')}")
+        fs_md = pb.get("future_scenarios") or {}
+        if fs_md.get("scenarios"):
+            md_lines.append("\n### 4.5 未来情景推演")
+            for it in fs_md["scenarios"][:3]:
+                md_lines.append(f"- **{it.get('name')}**（{it.get('probability')}）：{it.get('trigger')} → {it.get('response')}")
     md_export_json = json.dumps("\n".join(md_lines), ensure_ascii=False).replace("</", "<\\/")
 
-    toc_links = [("sec-exec", "01 核心结论", False)]
+    toc_links = []
+    if bluf_html:
+        toc_links.append(("sec-bluf", "00 30秒拍板", False))
+    toc_links.append(("sec-exec", "01 核心洞察", False))
     if chapters_html:
         toc_links.append(("sec-chapters", f"02 深度专题 ({len(chapters)})", False))
         for cid_t, clbl in chapter_toc_items:
             toc_links.append((cid_t, clbl, True))
     if quant_sec_html:
         toc_links.append(("sec-quant", "03 定量算账", False))
+    if playbook_sec_html:
+        toc_links.append(("sec-playbook", "04 深度解决方案", False))
+        for pid_t, plbl in pb_toc_items:
+            toc_links.append((pid_t, plbl, True))
     toc_links.extend([
         ("sec-hyps", "附录 A · 判断核验", False),
         ("sec-dirs", "附录 B · 议题取舍", False),
@@ -731,7 +906,45 @@ tr.ev-flash{{animation:evflash 2s ease}}
 .app-acc summary::-webkit-details-marker{{display:none}}
 .app-acc summary::before{{content:"▸";color:var(--acc);transition:transform .15s}}
 .app-acc[open] summary::before{{transform:rotate(90deg)}}
-@media print{{#read-progress,.toc,.rpt-actions,.ev-filter,#cite-pop{{display:none!important}}.shell{{display:block;max-width:100%;padding:0}}body{{background:#fff;color:#000}}.hero,.h-card,.pf-card,.rec-card,.panel,.chart-card{{break-inside:avoid;box-shadow:none}}details.rev-acc,details.calc-acc{{display:block}}}}
+.bluf-card{{margin:18px 0 20px;background:var(--surface);border:1.5px solid var(--acc);border-radius:18px;padding:20px 24px;box-shadow:var(--shadow);scroll-margin-top:20px}}
+.bluf-eyebrow{{font-size:11px;font-weight:800;letter-spacing:.09em;color:var(--acc);text-transform:uppercase;margin-bottom:6px}}
+.bluf-verdict{{font-size:19px;font-weight:800;line-height:1.42;color:var(--ink);font-family:Georgia,"Songti SC","STSong",serif}}
+.bluf-proofs{{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}}
+.bluf-proof{{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--surface2);color:var(--ink2);border:1px solid var(--bd)}}
+.bluf-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}}
+.bluf-col{{border-radius:12px;padding:12px 14px;border:1px solid var(--bd);font-size:13px;line-height:1.6}}
+.bluf-col ul{{margin:6px 0 0;padding-left:18px;display:grid;gap:4px}}
+.bluf-col p{{margin:6px 0 0;color:var(--ink2)}}
+.bluf-do{{background:var(--ok-soft)}}.bluf-cut{{background:var(--bad-soft)}}.bluf-bet{{background:var(--acc-soft)}}
+.bluf-cl{{font-size:11.5px;font-weight:800;letter-spacing:.04em;color:var(--ink)}}
+.pb-block{{margin-top:24px;scroll-margin-top:20px}}
+.pb-h3{{margin:0 0 12px;font-size:16.5px;font-weight:780;color:var(--ink);display:flex;align-items:center;gap:8px}}
+.pb-phase-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}}
+.pb-phase{{background:var(--surface);border:1px solid var(--bd);border-top:3px solid var(--acc);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}}
+.pb-ph-tag{{font-size:11px;font-weight:800;color:var(--acc);letter-spacing:.04em;text-transform:uppercase}}
+.pb-ph-obj{{font-size:14.5px;font-weight:750;color:var(--ink);line-height:1.45}}
+.pb-list{{margin:0;padding-left:18px;font-size:13px;line-height:1.62;color:var(--ink2);display:grid;gap:5px}}
+.pb-ph-meta{{margin-top:auto;padding-top:8px;border-top:1px dashed var(--bd2);font-size:12px;color:var(--mut);display:grid;gap:3px}}
+.pb-ent{{white-space:nowrap}}.pb-ok{{color:var(--ok)}}.pb-no{{color:var(--ink2)}}
+.pb-stress-list{{display:grid;gap:12px}}
+.pb-stress{{background:var(--surface);border:1px solid var(--bd);border-radius:14px;padding:15px 18px;box-shadow:var(--shadow)}}
+.pb-st-hd{{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:14.5px;color:var(--ink)}}
+.pb-pill{{padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:800;white-space:nowrap}}
+.pb-pill-ok{{background:var(--ok-soft);color:var(--ok)}}.pb-pill-warn{{background:var(--warn-soft);color:var(--warn)}}.pb-pill-bad{{background:var(--bad-soft);color:var(--bad)}}
+.pb-st-cols{{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;line-height:1.65;color:var(--ink2)}}
+.pb-st-cols p{{margin:4px 0 0}}
+.pb-mini{{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}}
+.pb-mini.ok{{color:var(--ok)}}.pb-mini.bad{{color:var(--bad)}}
+.pb-ws-grid,.pb-sc-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}}
+.pb-ws,.pb-sc{{background:var(--surface);border:1px solid var(--bd);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:7px;font-size:13px;line-height:1.62;color:var(--ink2)}}
+.pb-ws-t{{font-size:15px;font-weight:780;color:var(--ink);line-height:1.4}}
+.pb-ws-risk{{margin-top:auto;padding-top:6px;border-top:1px dashed var(--bd2);font-size:12px;color:var(--warn)}}
+.pb-sc-hd{{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14.5px;color:var(--ink)}}
+.pb-prob{{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:750;background:var(--acc-soft);color:var(--acc);font-variant-numeric:tabular-nums}}
+.pb-nr{{margin-top:12px;background:var(--ok-soft);border:1px solid var(--bd);border-left:4px solid var(--ok);border-radius:12px;padding:12px 16px;font-size:13px;line-height:1.65}}
+.pb-nr ul{{margin:6px 0 0;padding-left:18px;display:grid;gap:4px}}
+@media(max-width:980px){{.bluf-grid,.pb-st-cols{{grid-template-columns:1fr}}}}
+@media print{{#read-progress,.toc,.rpt-actions,.ev-filter,#cite-pop{{display:none!important}}.shell{{display:block;max-width:100%;padding:0}}body{{background:#fff;color:#000}}.hero,.bluf-card,.pb-phase,.pb-stress,.pb-ws,.pb-sc,.h-card,.pf-card,.rec-card,.panel,.chart-card{{break-inside:avoid;box-shadow:none}}details.rev-acc,details.calc-acc{{display:block}}}}
 </style>
 </head>
 <body>
@@ -761,6 +974,7 @@ tr.ev-flash{{animation:evflash 2s ease}}
         <button type="button" class="rbtn" id="btn-print-pdf">🖨 打印 / 导出 PDF</button>
       </div>
     </header>
+    {bluf_html}
     <div class="kpis">
       <div class="kpi"><div class="k">综合可信度评分</div><div class="v acc">{ev_eval['fitness_score']}</div></div>
       <div class="kpi"><div class="k">一手实证 / 总来源</div><div class="v">{verified_t1_n} / {ev_eval['evidence_total']}</div></div>
@@ -771,6 +985,7 @@ tr.ev-flash{{animation:evflash 2s ease}}
     {exec_sec_html}
     {chapters_html}
     {quant_sec_html}
+    {playbook_sec_html}
     <div class="app-divider"><span>研究复核与资料溯源附录</span><small>供查验原始依据、核验过程与议题取舍，正文核心结论已在上方完整呈现</small></div>
     {hyp_sec_html}
     {dir_sec_html}

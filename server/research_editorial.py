@@ -602,6 +602,7 @@ def _fallback_executive_brief(brain: dict[str, Any]) -> dict[str, Any]:
         "pitfalls": pitfalls[:4],
         "charts": [],
         "chapters": [],
+        "strategic_playbook": _fallback_strategic_playbook(brain, None),
         "_source": "fallback",
     }
 
@@ -780,6 +781,10 @@ def synthesize_executive_brief(
     }
     # Stage 2: non-overlapping per-chapter columnist writing
     brief["chapters"] = synthesize_report_chapters(
+        brain, genome, brief, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn,
+    )
+    # Stage 2.5: Dual-Loop Pyramid BLUF + Strategic Playbook (How / Benchmarks / Stress Test / White Space / Scenarios)
+    brief["strategic_playbook"] = synthesize_strategic_playbook(
         brain, genome, brief, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn,
     )
     # Stage 3: Chief Editor consistency & calc-matrix QA pass
@@ -1058,6 +1063,238 @@ def synthesize_report_chapters(
             all_chapters.append(fallback_chs[c_i])
 
     return all_chapters if all_chapters else fallback_chs
+
+
+def _fallback_strategic_playbook(brain: dict[str, Any], brief: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build a safe fallback pyramid BLUF + playbook from verified hypotheses & recommendations."""
+    b = brief or {}
+    rec = b.get("recommendation") if isinstance(b.get("recommendation"), dict) else {}
+    hyps = brain.get("hypotheses") or []
+    sup = [h for h in hyps if h.get("status") == "supported"]
+    cond = [h for h in hyps if h.get("status") in ("conditional", "contested")]
+    verdict = str(b.get("headline") or rec.get("title") or "围绕已核验核心判断推进分步落地。").strip()[:120]
+    hard_proofs = [
+        _trim_to_boundary(str(kf.get("title") or kf.get("detail") or ""), 90)
+        for kf in (b.get("key_findings") or [])[:3] if kf.get("title") or kf.get("detail")
+    ]
+    do_now = [str(x).strip()[:120] for x in (rec.get("steps") or [])[:2] if str(x).strip()]
+    cut_now = [
+        _trim_to_boundary(str(pf.get("title") or ""), 70)
+        for pf in (b.get("pitfalls") or [])[:2] if pf.get("title")
+    ]
+    stress = []
+    for h in (sup + cond)[:4]:
+        st = str(h.get("status") or "")
+        rbs = "；".join(str(x)[:110] for x in (h.get("risk_boundaries") or [])[:2])
+        stress.append({
+            "moat_or_lever": _trim_to_boundary(clean_thesis_text(h.get("statement") or str(h.get("id") or "")), 64),
+            "verdict": "真壁垒" if st == "supported" and int(h.get("confidence") or 0) >= 70 else "阶段性窗口",
+            "why_it_holds": f"当前综合置信度 {int(h.get('confidence') or 0)}%，已通过多轮核验。",
+            "how_it_breaks": rbs or "需持续监测关键外生变量与成本前提变化。",
+        })
+    return {
+        "bluf_card": {
+            "verdict": verdict,
+            "hard_proofs": hard_proofs,
+            "do_now": do_now or ["优先验证核心一手证据并启动小范围试点。"],
+            "cut_now": cut_now or ["砍掉缺乏复利沉淀的低壁垒重复投入。"],
+            "asymmetric_bet": "",
+        },
+        "how_to_execute": [],
+        "benchmark_teardowns": [],
+        "solution_stress_test": stress,
+        "white_space_plays": [],
+        "future_scenarios": {"scenarios": [], "no_regret_moves": [], "early_warnings": []},
+        "_source": "fallback",
+    }
+
+
+def _slist(val: Any, limit: int, max_len: int = 180) -> list[str]:
+    if not isinstance(val, list):
+        return []
+    return [str(x).strip()[:max_len] for x in val if str(x).strip()][:limit]
+
+
+def synthesize_strategic_playbook(
+    brain: dict[str, Any],
+    genome: dict[str, Any] | None = None,
+    brief: dict[str, Any] | None = None,
+    llm_call_fn: Callable[[list[dict[str, Any]], bool], dict[str, Any]] | None = None,
+    extract_json_fn: Callable[[str], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """Stage 2.5: Turn diagnosis into an actionable, self-stress-tested Strategic Playbook + BLUF card."""
+    fb = _fallback_strategic_playbook(brain, brief)
+    if not callable(llm_call_fn):
+        return fb
+    extract_fn = extract_json_fn or _extract_json_fallback
+    b = brief or {}
+    goal = str(brain.get("goal") or "").strip()[:900]
+    hyps = brain.get("hypotheses") or []
+    picked_evs = _balanced_evidence_sample(brain, max_total=36)
+    calcs = brain.get("calc_logs") or []
+
+    lines = [
+        f"研究主题：{goal}",
+        f"已确认总标题：{str(b.get('headline') or '')[:140]}",
+        "已确认核心摘要：" + " ".join(str(x)[:200] for x in (b.get("executive_paragraphs") or [])[:3]),
+    ]
+    if b.get("canonical_facts"):
+        lines.append("\n### 全篇统一事实红线（严禁违背！）")
+        for cf in (b.get("canonical_facts") or [])[:6]:
+            lines.append(f"- {cf}")
+    if b.get("chapters"):
+        lines.append("\n### 正文已展开专题（方案请与其呼应且升维，不要简单复读）")
+        for idx, ch in enumerate(b["chapters"][:6], 1):
+            lines.append(f"- 第{idx}章：{str(ch.get('title') or '')[:70]} — {str(ch.get('lead') or '')[:120]}")
+    lines.append("\n### 全部核心假设与风险边界")
+    for h in hyps[:10]:
+        rbs = "；".join(str(x)[:130] for x in (h.get("risk_boundaries") or [])[:2])
+        lines.append(f"- [{h.get('id')}|{h.get('status')}|{int(h.get('confidence') or 0)}%] {clean_thesis_text(h.get('statement') or '')[:180]}" + (f" | 边界={rbs}" if rbs else ""))
+    lines.append("\n### 跨模块抽样证据（仅限引用下列真实 ID）")
+    for e in picked_evs:
+        lines.append(f"- [{e.get('id')}] {_trim_to_boundary(str(e.get('claim') or ''), 160)}")
+    if calcs:
+        lines.append("\n### 定量验算结果摘要")
+        for c in calcs[-4:]:
+            rs = ""
+            if c.get("result") is not None:
+                try:
+                    rs = json.dumps(c.get("result"), ensure_ascii=False)[:320]
+                except Exception:
+                    rs = str(c.get("result"))[:320]
+            lines.append(f"- {str(c.get('label') or '')[:70]}: {rs}")
+
+    sys_msg = (
+        "你是麦肯锡全球高级合伙人 × 桥水首席策略师。现在报告的『事实诊断』已完成，请**针对本选题本身**输出一份极具实战价值的"
+        "『30秒拍板卡 + 深度解决方案 + 标杆解剖 + 方案自毁审计 + 非共识白地打法 + 未来情景推演』JSON。\n"
+        "核心铁律：\n"
+        "1. **严禁鸡汤与泛泛而谈**：不要只说『建立护城河/提升用户体验』！必须给出具体动作、成本/资源门槛、可验证的 KPI、真实标杆的『可抄 vs 不可抄边界』。\n"
+        "2. **拿枪口对准自己的方案（solution_stress_test）**：冷血拷问每个推荐杠杆/壁垒——凭什么它是真的？如果 AI 或竞争对手再快 10 倍、或遇上宏观/规则突变，它在哪里会被击穿？verdict 只能选 `真壁垒`、`阶段性窗口` 或 `易被击穿`。\n"
+        "3. **市场未充分定价的白地打法（white_space_plays）**：给出 2~3 个大多数人因惯性或短期 KPI 忽视、但有早期事实锚点或跨行业类比支撑的打法；若某条属前瞻推演，须坦诚标注风险。\n"
+        "4. **未来 2–5 年三情景推演（future_scenarios）**：基准 / 激进加速 / 逆风洗牌 3 种情景，提炼全情景通吃的无悔动作，以及 3~4 个公开可盯盘的早期预警信号。\n"
+        "5. **通用且严格贴合本题**：绝不套用无关行业术语；严禁编造数字/公司/引用 ID（引用严格写成 `[E数字]`）；中文引语用「…」，**严禁在 JSON 字符串正文内出现未转义英文双引号 \"**；禁止出现 UCT/MCTS/T1/T2/红队第N轮/deep_dive 等内部黑话。\n"
+        "严格只输出一个合法 JSON 对象：\n"
+        '{"bluf_card":{"verdict":"45字内锋利终极结论","hard_proofs":["硬证据1[E#]","硬证据2[E#]","硬证据3[E#]"],"do_now":["立刻推进1","立刻推进2"],"cut_now":["立刻砍掉1","立刻砍掉2"],"asymmetric_bet":"最值得押注的1个非共识机会"},'
+        '"how_to_execute":[{"phase":"第1阶段（0-6个月）","objective":"阶段目标","actions":["具体动作1","具体动作2"],"threshold":"预算/门槛","kpi":"验收指标"}],'
+        '"benchmark_teardowns":[{"entity":"标杆公司/项目名","what_they_built":"具体建了什么","outcome":"真实结果与数据[E#]","transferable":"可复制机制","non_transferable":"不可复制基因/陷阱","cite":"[E#]"}],'
+        '"solution_stress_test":[{"moat_or_lever":"被检验的核心方案/壁垒","verdict":"真壁垒|阶段性窗口|易被击穿","why_it_holds":"凭什么目前成立[E#]","how_it_breaks":"什么条件下会被AI或周期击穿"}],'
+        '"white_space_plays":[{"title":"非共识打法标题","consensus_blindspot":"主流盲区在哪","play":"具体怎么打","early_signal":"早期信号/证据锚点[E#]","risk":"失败风险与验证法"}],'
+        '"future_scenarios":{"scenarios":[{"name":"情景名","probability":"参考权重%","trigger":"关键驱动变量","winners_losers":"谁赢谁输","response":"应对策略"}],"no_regret_moves":["无悔动作1","无悔动作2","无悔动作3"],"early_warnings":[{"signal":"可公开监测指标","threshold":"转向触发阈值","action":"立刻执行的转向动作"}]}}'
+    )
+
+    msgs = [
+        {"role": "system", "content": sys_msg},
+        {"role": "user", "content": "\n".join(lines)[:16000]},
+    ]
+    parsed = None
+    last_raw = ""
+    for attempt in range(2):
+        try:
+            call_msgs = msgs if attempt == 0 else msgs + [
+                {"role": "assistant", "content": last_raw[:400] or "（未返回有效 JSON）"},
+                {"role": "user", "content": "请严格只输出 1 个完整合法的 JSON 对象，中文引号用「…」，不要 markdown 代码块或额外说明。"},
+            ]
+            resp = llm_call_fn(call_msgs, False)
+            last_raw = str(((resp or {}).get("message") or {}).get("content") or "").strip()
+            obj = extract_fn(last_raw) or _extract_json_fallback(last_raw)
+            if isinstance(obj, dict) and (obj.get("how_to_execute") or obj.get("benchmark_teardowns") or obj.get("solution_stress_test")):
+                parsed = obj
+                break
+        except Exception:
+            break
+
+    if not parsed:
+        return fb
+
+    bc_raw = parsed.get("bluf_card") if isinstance(parsed.get("bluf_card"), dict) else {}
+    bluf_card = {
+        "verdict": str(bc_raw.get("verdict") or fb["bluf_card"]["verdict"]).strip()[:140],
+        "hard_proofs": _slist(bc_raw.get("hard_proofs"), 3, 130) or fb["bluf_card"]["hard_proofs"],
+        "do_now": _slist(bc_raw.get("do_now"), 3, 140) or fb["bluf_card"]["do_now"],
+        "cut_now": _slist(bc_raw.get("cut_now"), 3, 140) or fb["bluf_card"]["cut_now"],
+        "asymmetric_bet": str(bc_raw.get("asymmetric_bet") or "").strip()[:200],
+    }
+
+    how_list = []
+    for it in (parsed.get("how_to_execute") or [])[:4]:
+        if isinstance(it, dict) and (it.get("phase") or it.get("objective")):
+            how_list.append({
+                "phase": str(it.get("phase") or "执行阶段").strip()[:48],
+                "objective": str(it.get("objective") or "").strip()[:140],
+                "actions": _slist(it.get("actions"), 4, 180),
+                "threshold": str(it.get("threshold") or "").strip()[:120],
+                "kpi": str(it.get("kpi") or "").strip()[:120],
+            })
+
+    bench_list = []
+    for it in (parsed.get("benchmark_teardowns") or [])[:6]:
+        if isinstance(it, dict) and it.get("entity"):
+            bench_list.append({
+                "entity": str(it.get("entity") or "").strip()[:60],
+                "what_they_built": str(it.get("what_they_built") or "").strip()[:180],
+                "outcome": str(it.get("outcome") or "").strip()[:180],
+                "transferable": str(it.get("transferable") or "").strip()[:200],
+                "non_transferable": str(it.get("non_transferable") or "").strip()[:200],
+                "cite": str(it.get("cite") or "").strip()[:48],
+            })
+
+    stress_list = []
+    for it in (parsed.get("solution_stress_test") or [])[:5]:
+        if isinstance(it, dict) and it.get("moat_or_lever"):
+            vd = str(it.get("verdict") or "阶段性窗口").strip()
+            if vd not in ("真壁垒", "阶段性窗口", "易被击穿"):
+                vd = "阶段性窗口"
+            stress_list.append({
+                "moat_or_lever": str(it.get("moat_or_lever") or "").strip()[:100],
+                "verdict": vd,
+                "why_it_holds": str(it.get("why_it_holds") or "").strip()[:240],
+                "how_it_breaks": str(it.get("how_it_breaks") or "").strip()[:240],
+            })
+
+    ws_list = []
+    for it in (parsed.get("white_space_plays") or [])[:4]:
+        if isinstance(it, dict) and it.get("title"):
+            ws_list.append({
+                "title": str(it.get("title") or "").strip()[:90],
+                "consensus_blindspot": str(it.get("consensus_blindspot") or "").strip()[:200],
+                "play": str(it.get("play") or "").strip()[:240],
+                "early_signal": str(it.get("early_signal") or "").strip()[:200],
+                "risk": str(it.get("risk") or "").strip()[:180],
+            })
+
+    fs_raw = parsed.get("future_scenarios") if isinstance(parsed.get("future_scenarios"), dict) else {}
+    scen_list = []
+    for it in (fs_raw.get("scenarios") or [])[:3]:
+        if isinstance(it, dict) and it.get("name"):
+            scen_list.append({
+                "name": str(it.get("name") or "").strip()[:56],
+                "probability": str(it.get("probability") or "").strip()[:28],
+                "trigger": str(it.get("trigger") or "").strip()[:160],
+                "winners_losers": str(it.get("winners_losers") or "").strip()[:180],
+                "response": str(it.get("response") or "").strip()[:180],
+            })
+    ew_list = []
+    for it in (fs_raw.get("early_warnings") or [])[:5]:
+        if isinstance(it, dict) and it.get("signal"):
+            ew_list.append({
+                "signal": str(it.get("signal") or "").strip()[:100],
+                "threshold": str(it.get("threshold") or "").strip()[:120],
+                "action": str(it.get("action") or "").strip()[:160],
+            })
+
+    return {
+        "bluf_card": bluf_card,
+        "how_to_execute": how_list,
+        "benchmark_teardowns": bench_list,
+        "solution_stress_test": stress_list or fb["solution_stress_test"],
+        "white_space_plays": ws_list,
+        "future_scenarios": {
+            "scenarios": scen_list,
+            "no_regret_moves": _slist(fs_raw.get("no_regret_moves"), 4, 150),
+            "early_warnings": ew_list,
+        },
+        "_source": "llm",
+    }
 
 
 def _run_editor_qa_pass(

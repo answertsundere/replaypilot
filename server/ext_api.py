@@ -66,7 +66,7 @@ import hub_studio  # noqa: E402  # noqa: E402  0.24.0 交付物工坊（直线�
 import research_engine  # noqa: E402  0.47.0 深度调研自进化引擎（ResearchBrain / MCTS-UCT / Reviewer #2 / RSI / 沙盒验算）
 import run_manager  # noqa: E402  0.53.0 持久化运行管理器（Session ≠ Run ≠ Brain）
 
-VERSION = "0.56.0"
+VERSION = "0.57.0"
 
 _FRONTEND_UI_DESIGN_SKILL = (
     "\n【前端设计规范（Frontend UI Design Skill）】生成 kind=\"html\" 的网页、报告或看板时必须遵守："
@@ -5386,7 +5386,8 @@ _RESEARCH_NOTE_STRICT = (
     "→ Phase 3 红队对抗与定量压测（多轮 `research_red_team` + `research_calc`）→ Phase 4 终审闭环（高优追问清零 + 多域交叉验证 + 达标后成稿）。\n"
     "2) **实读验真锁（Provenance Lock）**：`add_evidence(tier='T1')` 的 URL 必须先经过 `web_fetch_batch` / `web_fetch` / `browser_read` 实际抓取全文，否则自动降级为 `T3`。\n"
     "3) **防敷衍销项**：高优追问（P>=7）调 `answer_question(status='answered')` 必须附带已入库 `evidence_ids=['E...']`，禁止无理由 `dropped`。\n"
-    "4) **宽并发效率**：一次并行发多条 `web_search` 或用 `web_fetch_batch(urls=[最多6个])` 批量抓全文；严禁未调工具空嘴收尾或试图提前调 `research_compile_report`。"
+    "4) **宽并发效率**：一次并行发多条 `web_search` 或用 `web_fetch_batch(urls=[最多6个])` 批量抓全文；严禁未调工具空嘴收尾或试图提前调 `research_compile_report`。\n"
+    "5) **双环递归（v0.57.0）**：事实诊断得出初步结论后禁止停手！必须围绕核心结论派生二阶「方案衍生与自毁检验」子方向（落地执行机制 / 标杆正反拆解 / 方案自毁红队 / 非共识白地打法 / 2–5 年多情景推演），实读取证后再成稿。"
 )
 
 
