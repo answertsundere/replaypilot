@@ -4,14 +4,14 @@
 importScripts("runtime_config.js");
 try { importScripts("cdp_input.js", "net_guard.js", "component_flywheel.js", "runtime_agent.js"); } catch (_) {}
 try { importScripts("im_engine.js"); } catch (_) {}   // v0.36.0 SPEC-003 只读 IM 引擎（SW 侧只用 IMShared.sha256Hex；页面侧由 _imBrowserOp 注入）
-const RUNTIME_CFG = self.__RUNTIME_CFG || { edition: "open", brandName: "ReplayPilot", defaultDash: "http://127.0.0.1:18765", enableFleet: false, extraScripts: [], aiGroupTitle: "ReplayPilot", pageSpecs: ["baidu_search.json"] };
+const RUNTIME_CFG = self.__RUNTIME_CFG || { edition: "open", brandName: "BrowserPilot", defaultDash: "http://127.0.0.1:8765", enableFleet: false, enableSycm: false, extraScripts: [], aiGroupTitle: "BrowserPilot", pageSpecs: ["baidu_search.json"] };
 if (Array.isArray(RUNTIME_CFG.extraScripts)) {
   for (const _sc of RUNTIME_CFG.extraScripts) {
     try { importScripts(_sc); } catch (_) {}
   }
 }
 
-const DEF_CFG = { dash: RUNTIME_CFG.defaultDash || "http://127.0.0.1:18765", token: "", clientId: "" };
+const DEF_CFG = { dash: RUNTIME_CFG.defaultDash || "http://127.0.0.1:8765", token: "", clientId: "" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function _withTimeout(promise, ms, code) {
   let t = null;
@@ -120,7 +120,7 @@ async function studioInjectTab(tabId, allFrames) {
 }
 async function studioOpenPage(msg, sender) {
   const c = await cfg();
-  const dash = String(c.dash || DEF_CFG.dash || "http://127.0.0.1:8765").replace(/\/$/, "");
+  const dash = String(c.dash || DEF_CFG.dash).replace(/\/$/, "");
   let aid = String(msg.artifactId || "").trim().toLowerCase();
   let baseUrl = String(msg.url || "").trim();
   if (!aid && baseUrl) {
@@ -275,6 +275,12 @@ function agentTakeoverFx(a) {
       .cursor .halo{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;background:radial-gradient(closest-side,rgba(45,212,191,.42),rgba(45,212,191,0));animation:yhHalo 1.5s ease-in-out infinite}
       .cursor.click svg{animation:yhPress .2s cubic-bezier(.22,1,.36,1)}
       .cursor.typing .pill::after{content:"";display:inline-block;width:1.5px;height:10px;margin-left:4px;background:#5eead4;vertical-align:-1.5px;animation:yhCaret .65s steps(1) infinite}
+      /* v0.50.0 流体轨迹尾点与阅读扫描光束（零业务DOM污染，强风控站自动隐身） */
+      .trail-dot{position:fixed;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:radial-gradient(circle,rgba(45,212,191,.95),rgba(56,189,248,0));pointer-events:none;animation:yhTrail .38s ease-out forwards}
+      @keyframes yhTrail{from{opacity:.75;transform:scale(1)}to{opacity:0;transform:scale(.2)}}
+      .scan-beam{position:fixed;left:0;right:0;top:0;height:64px;background:linear-gradient(180deg,rgba(45,212,191,0) 0%,rgba(45,212,191,.18) 55%,rgba(56,189,248,.42) 96%,rgba(56,189,248,0) 100%);border-bottom:1.5px solid rgba(45,212,191,.78);box-shadow:0 6px 24px rgba(45,212,191,.22);opacity:0;pointer-events:none;transform:translate3d(0,-72px,0)}
+      .scan-beam.go{opacity:1;animation:yhScan .92s cubic-bezier(.32,.08,.24,1) forwards}
+      @keyframes yhScan{0%{transform:translate3d(0,-72px,0);opacity:.95}88%{opacity:.85}100%{transform:translate3d(0,100vh,0);opacity:0}}
       /* 双层同心点击波纹 */
       .ripple{width:10px;height:10px;margin:-5px 0 0 -5px;border:1.5px solid rgba(45,212,191,.92);border-radius:50%;animation:yhRipple .52s cubic-bezier(.16,1,.3,1) forwards}
       .ripple.r2{border-color:rgba(56,189,248,.65);animation-delay:.08s;animation-duration:.6s}
@@ -299,7 +305,7 @@ function agentTakeoverFx(a) {
       @media(prefers-reduced-motion:reduce){.aura,.cursor,.target,.cursor .halo,.notch.idle .avatar,.notch .avatar,.nbar::after,.ghost{animation:none!important;transition-duration:.01ms!important}.ripple,.scrollarrow{display:none}.notch{transition-duration:.01ms!important}.notch.work .nact{animation:none;color:rgba(255,255,255,.72)}}
     </style><div class="aura"></div><div class="notch"><span class="ear l"></span><span class="ear r"></span><span class="avatar"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z"/></svg></span><span class="ncopy"><span class="nname"></span><span class="nact"></span></span><button type="button" class="nstop" title="立即停止 AI 操作">停止</button><span class="nbar"></span></div><div class="target"></div><div class="ghost"><div class="gcard"></div></div><div class="cursor"><span class="halo"></span><svg viewBox="0 0 20 23" fill="none" aria-hidden="true"><path d="M1.8 1.5L17.2 10.6C18.1 11.1 17.9 12.5 16.9 12.7L10.3 14.1L7.2 20.1C6.7 21 5.3 20.8 5.1 19.8L1.2 2.6C1 1.7 1.2 1.1 1.8 1.5Z" fill="#0f172a" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/><path d="M4.6 5.2L10.2 9.2L7.4 11.2L4.6 5.2Z" fill="#2dd4bf" opacity=".88"/></svg><span class="pill"></span></div>`;
     const nn = root.querySelector(".nname");
-    if (nn) nn.textContent = a.brandName || "ReplayPilot";
+    if (nn) nn.textContent = a.brandName || "BrowserPilot";
     const nstop = root.querySelector(".nstop");
     if (nstop) {
       nstop.addEventListener("click", (ev) => {
@@ -313,6 +319,20 @@ function agentTakeoverFx(a) {
   }
   const s = window.__yhAgentTakeover;
   if (!s) return { ok: false, error: "fx_state_missing" };
+  // 0.39.8：扩展被停用/卸载/重载后，隔离世界里的这个轮询会发现 runtime 已失效，自动把残留悬浮层拆掉
+  // （否则「待命中」胶囊会一直挂在已打开的标签页上，直到页面刷新）。
+  if (!s.__yhWatchdog) {
+    s.__yhWatchdog = setInterval(() => {
+      let alive = true;
+      try { alive = !!(typeof chrome !== "undefined" && chrome && chrome.runtime && chrome.runtime.id); } catch (_) { alive = false; }
+      if (alive) return;
+      try { clearInterval(s.__yhWatchdog); } catch (_) {}
+      try { for (const t of s.timers) clearTimeout(t); s.timers = []; } catch (_) {}
+      try { if (s.raf) cancelAnimationFrame(s.raf); } catch (_) {}
+      try { s.host.remove(); } catch (_) {}
+      try { window.__yhAgentTakeover = null; } catch (_) {}
+    }, 1200);
+  }
   const nnEl = s.root.querySelector(".nname");
   if (nnEl && a.brandName) nnEl.textContent = a.brandName;
   const phase = a.phase || "start";
@@ -333,18 +353,34 @@ function agentTakeoverFx(a) {
     const swap = () => { s.nact.textContent = text; s.nact.style.opacity = ""; s.notch.classList.add("on"); };
     if (wasOn && s.nact.textContent !== text) { s.nact.style.opacity = "0"; later(swap, 160); } else swap();
   };
-  // 光标沿缓动路径真实移动（~380ms），而不是瞬移；用户能看见它从哪到哪
+  // v0.50.0 二次贝塞尔曲线流体轨迹 + 柔和微光尾迹（让 AI 光标像真人手臂弧线移动）
   const glide = (x, y, ms) => {
     const from = { x: s.pos.x, y: s.pos.y }, to = { x: clamp(x, 8, vw - 8), y: clamp(y, 8, vh - 8) };
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const dist = Math.hypot(dx, dy);
+    const bend = Math.min(48, dist * 0.16) * (dx >= 0 ? -1 : 1);
+    const nx = dist > 1 ? -dy / dist : 0, ny = dist > 1 ? dx / dist : 0;
+    const ctrl = { x: (from.x + to.x) * 0.5 + nx * bend, y: (from.y + to.y) * 0.5 + ny * bend };
+    let lastTrail = 0;
     s.glideTo = to;
     s.cursor.classList.toggle("flip-x", to.x > vw - 190);
     s.cursor.classList.toggle("flip-y", to.y > vh - 48);
-    const t0 = performance.now(); const dur = Math.max(120, Math.min(600, ms || 380));
+    const t0 = performance.now(); const dur = Math.max(150, Math.min(620, ms || 400));
     const ease = (t) => 1 - Math.pow(1 - t, 3);
     const step = (now) => {
       const k = ease(Math.min(1, (now - t0) / dur));
-      s.pos.x = from.x + (to.x - from.x) * k; s.pos.y = from.y + (to.y - from.y) * k;
+      const inv = 1 - k;
+      s.pos.x = inv * inv * from.x + 2 * inv * k * ctrl.x + k * k * to.x;
+      s.pos.y = inv * inv * from.y + 2 * inv * k * ctrl.y + k * k * to.y;
       s.cursor.style.transform = `translate3d(${s.pos.x}px,${s.pos.y}px,0)`;
+      if (dist > 48 && k < 0.92 && now - lastTrail >= 48) {
+        lastTrail = now;
+        const td = document.createElement("div");
+        td.className = "trail-dot";
+        td.style.left = s.pos.x + "px"; td.style.top = s.pos.y + "px";
+        s.root.appendChild(td);
+        later(() => td.remove(), 400);
+      }
       if (k < 1) s.raf = requestAnimationFrame(step); else { s.raf = 0; s.glideTo = null; }
     };
     if (s.raf) { cancelAnimationFrame(s.raf); s.raf = 0; }
@@ -396,6 +432,19 @@ function agentTakeoverFx(a) {
     s.cursor.classList.add("on"); s.cursor.classList.remove("typing");
     glide(Number(a.x) || 0, Number(a.y) || 0, Number(a.ms) || 300);
     s.pill.textContent = a.label || "移动光标";
+    return { ok: true, phase };
+  }
+  if (phase === "scan") {
+    s.host.style.display = "block"; s.aura.className = "aura on";
+    s.target.classList.remove("on");
+    let beam = s.root.querySelector(".scan-beam");
+    if (!beam) { beam = document.createElement("div"); beam.className = "scan-beam"; s.root.appendChild(beam); }
+    beam.classList.remove("go"); void beam.offsetWidth; beam.classList.add("go");
+    s.cursor.classList.add("on"); s.cursor.classList.remove("typing", "click");
+    s.pill.textContent = a.label || "正在精读页面原文";
+    setNotch("work", a.label || "正在精读页面原文");
+    glide(Math.max(48, vw * 0.22), Math.min(vh - 64, vh * 0.62), 700);
+    later(() => { beam.classList.remove("go"); s.cursor.classList.remove("on"); s.pill.textContent = ""; }, 1100);
     return { ok: true, phase };
   }
   if (phase === "click") {
@@ -503,6 +552,69 @@ function _normUrlNoHash(u) {
     return String(u || "").split("#")[0].replace(/\/+$/, "");
   }
 }
+// 0.44.0：判断 open/goto 的真实落地结果——目标站内的 301/302 重定向（如 /news/xxx → /claude/xxx、www 增减、语言前缀规范化）
+// 属于正常落地，不是加载超时；只有根本没离开原页面、或跳到非预期外站/错误页且未就绪，才算导航失败。
+function _openNavVerdict(fromUrl, targetUrl, t2, wc, st) {
+  const curUrl = String((t2 && t2.url) || "");
+  const uNorm = _normUrlNoHash(curUrl);
+  const tNorm = _normUrlNoHash(String(targetUrl || ""));
+  const fromNorm = _normUrlNoHash(String(fromUrl || ""));
+  const exactOk = !targetUrl || uNorm === tNorm;
+  const pending = !!(t2 && t2.pendingUrl);
+  const docLoading = !!(t2 && t2.status === "loading");
+  const docComplete = !!(t2 && t2.status === "complete");
+  const hasRealStatus = docLoading || docComplete;
+  const completed = !!wc || !!(st && st.ok) || docComplete;
+  let sameSite = false;
+  if (curUrl) {
+    try {
+      const fu = new URL(curUrl), tu = new URL(String(targetUrl || ""));
+      const fHost = String(fu.hostname || "").toLowerCase(), tHost = String(tu.hostname || "").toLowerCase();
+      const httpOk = /^https?:$/.test(fu.protocol);
+      sameSite = !!(httpOk && tHost && fHost && (fHost === tHost || fHost.endsWith("." + tHost) || tHost.endsWith("." + fHost)));
+    } catch (_) { sameSite = false; }
+  }
+  // 0.46.1：①目标文档已提交正在加载（status=loading）只是子资源未完成 → 算落地成功；
+  // ②同站路径 301/302（含 /signin 跳回 / 或跳回 fromUrl 本身，只要确已加载完成）也算重定向成功。
+  const moved = !fromNorm || uNorm !== fromNorm;
+  const diffPath = uNorm !== tNorm;
+  const redirOk = !!(!exactOk && sameSite && diffPath && !pending && (moved || completed || hasRealStatus));
+  const settled = settledFlag(wc, st, redirOk, pending, hasRealStatus);
+  const ok = exactOk ? (completed || (docLoading && !pending)) : (redirOk && settled);
+  const partialLoad = !!(exactOk && !wc && !(st && st.ok) && ok);
+  return { ok: ok, exactOk: exactOk, redirOk: ok && !exactOk, partialLoad: partialLoad, curUrl: curUrl, settled: settled, uNorm: uNorm, tNorm: tNorm, fromNorm: fromNorm };
+}
+function settledFlag(wc, st, redirOk, pending, hasRealStatus) {
+  return !!wc || !!(st && st.ok) || hasRealStatus || !!(redirOk && !pending);
+}
+async function _openGotoResult(tabId, action, fromUrl, targetUrl, wc, st, extra) {
+  let t2 = null;
+  try { t2 = await chrome.tabs.get(tabId); } catch (_) {}
+  const v = _openNavVerdict(fromUrl, targetUrl, t2 || { url: "", pendingUrl: "" }, wc, st);
+  const tabObj = { id: tabId, url: v.curUrl, title: (t2 && t2.title) || "", pendingUrl: (t2 && t2.pendingUrl) || "" };
+  const out = Object.assign({ ok: v.ok, action: action, tab: tabObj, url: v.curUrl, tab_id: tabId, url_matches_target: v.exactOk }, extra || {});
+  if (wc === false) out.wait_timed_out = true;
+  if (v.ok) {
+    if (v.redirOk) {
+      out.redirected = true;
+      out.landed_url = v.curUrl;
+      out.message = "目标地址发生了站内重定向，已正常落地到：" + v.curUrl + "。后续阅读/点击请直接基于当前落地页面进行，不要再重复打开重定向前或旧的 URL。";
+    } else if (v.partialLoad) {
+      out.partial_load = true;
+      out.message = "目标页面已打开（主文档已就绪，部分图片/脚本等资源仍在加载，无需等待全部完成）：" + v.curUrl + "。请直接 browser_read / browser_snapshot 读取当前页面内容，不要重复 browser_open 同一 URL。";
+    }
+    return out;
+  }
+  out.error = "navigation_failed";
+  out.code = "navigation_failed";
+  out.timeout_scope = "navigation";
+  out.retryable = false;
+  const stayedOld = v.fromNorm && v.uNorm === v.fromNorm;
+  out.message = (stayedOld
+    ? "页面未离开原地址（可能是拼写有误的 slug 被拦截/404/拒绝连接，或该页禁止自动跳转），当前仍在：" + (v.curUrl || "空页面")
+    : "页面跳转到了非预期的其它站点/地址：" + (v.curUrl || "空页面")) + "。不要重复打开同一 URL；请先 browser_snapshot 看当前页有什么可用链接，或改用搜索/换其他来源。";
+  return out;
+}
 // v0.33.0：后台模式统一置前闸门（SPEC-001 §4.3）。env.mode=background 时 AI 不置前、不聚焦窗口；
 // 显式调用 _bringToFront(tabId, "operator") 的只有用户手势链路（followTab 由运营点击触发时 reason=operator）。
 let _envBackground = false;
@@ -593,7 +705,7 @@ let _cooldownLoaded = null;
 function _hostOf(u) { try { return String(new URL(String(u || "")).hostname || "").toLowerCase(); } catch (_) { return ""; } }
 function _domainList(v) {
   const arr = Array.isArray(v) ? v : String(v || "").split(/[,，\s\n]+/);
-  return arr.map((x) => String(x || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0].replace(/:\d+$/, "").replace(/^\.+/, "")).filter(Boolean);
+  return arr.map((x) => String(x || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0].replace(/^\.+/, "")).filter(Boolean);
 }
 function _domainMatch(host, list) {
   if (!host) return false;
@@ -675,7 +787,21 @@ async function _doSyncApiSenseScript() {
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [API_SENSE_SCRIPT_ID] });
   if (existing && existing.length) await chrome.scripting.updateContentScripts([spec]);
   else await chrome.scripting.registerContentScripts([spec]);
-  return { ok: true, excludeMatches };
+  // sycm 排行 MAIN Hook 同步按 sycmExtremeStealth 动态开关（仅 enableSycm 企业版有此文件）
+  const SITE_HOOK_ID = "bp-site-hook-main";
+  const sycmCfg = await chrome.storage.local.get({ sycmExtremeStealth: true });
+  const _sycmHostCfg = (typeof RUNTIME_CFG !== "undefined" && RUNTIME_CFG.sycmHost) ? String(RUNTIME_CFG.sycmHost) : "";
+  const _sycmMatchUrl = _sycmHostCfg ? ("https://" + _sycmHostCfg + "/*") : "";
+  const wantSycm = !!(typeof RUNTIME_CFG !== "undefined" && RUNTIME_CFG.enableSycm) && !!_sycmHostCfg && !(sycmCfg && sycmCfg.sycmExtremeStealth);
+  const existSycm = await chrome.scripting.getRegisteredContentScripts({ ids: [SITE_HOOK_ID] });
+  if (wantSycm) {
+    const sSpec = [{ id: SITE_HOOK_ID, matches: [_sycmMatchUrl], js: ["page_hook.js"], runAt: "document_start", world: "MAIN", allFrames: false, persistAcrossSessions: true }];
+    if (existSycm && existSycm.length) await chrome.scripting.updateContentScripts(sSpec);
+    else await chrome.scripting.registerContentScripts(sSpec);
+  } else if (existSycm && existSycm.length) {
+    await chrome.scripting.unregisterContentScripts({ ids: [SITE_HOOK_ID] });
+  }
+  return { ok: true, excludeMatches, sycmHook: wantSycm };
 }
 function syncApiSenseScript() {
   _csSyncChain = _csSyncChain.then(() => _doSyncApiSenseScript()).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
@@ -684,10 +810,23 @@ function syncApiSenseScript() {
 syncApiSenseScript();
 try {
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === "local" && ch.stealthDomainsExtra) {
+    if (area === "local" && ch.sycmExtremeStealth && ch.sycmExtremeStealth.newValue) {
+      const _shQ = (typeof RUNTIME_CFG !== "undefined" && RUNTIME_CFG.sycmHost) ? ("https://" + RUNTIME_CFG.sycmHost + "/*") : null;
+      if (_shQ) {
+        chrome.tabs.query({ url: _shQ }, (tabs) => {
+          for (const t of (tabs || [])) {
+            inject(t.id, "ISOLATED", function () {
+              try { window.postMessage({ __yhOps: 1, type: "stealth-off" }, location.origin); return true; } catch (_) { return false; }
+            }, []).catch(() => {});
+          }
+        });
+      }
+    }
+    if (area === "local" && (ch.stealthDomainsExtra || ch.sycmExtremeStealth)) {
       syncApiSenseScript();
-      const prev = _stealthExcludePatterns(_domainList(ch.stealthDomainsExtra.oldValue || ""));
-      const next = _stealthExcludePatterns(_domainList(ch.stealthDomainsExtra.newValue || ""));
+      const _chS = ch.stealthDomainsExtra || {};
+      const prev = _stealthExcludePatterns(_domainList(_chS.oldValue || ""));
+      const next = _stealthExcludePatterns(_domainList(_chS.newValue || ""));
       // 对已打开但新被纳入 Stealth 的标签页：标记禁用已挂载的采集钩子（下次刷新/导航起彻底不注入）
       for (const p of next) {
         if (prev.includes(p)) continue;
@@ -917,7 +1056,7 @@ async function pageFx(tabId, phase, data) {
   } catch (_) {}
   // 0.13.0：工作台开着（fxIdleOn）时把待命态带给 done/error —— 慢加载页面上页面可能还没 complete、
   // 从未收到过 idle 相位（onUpdated 才补挂），s.idle 就会是假，done 停留 1.6s 后灵动岛被隐藏而不是缩回。这里按 SW 侧真实开关兜底。
-  const d = Object.assign({ phase, brandName: RUNTIME_CFG.brandName || "ReplayPilot" }, data || {});
+  const d = Object.assign({ phase, brandName: RUNTIME_CFG.brandName || "BrowserPilot" }, data || {});
   if (phase === "start" || phase === "target" || phase === "click" || phase === "scroll") {
     if (fxActive) fxActiveTabId = tabId;
   }
@@ -961,14 +1100,50 @@ async function fxIdleClear() {
   const ts = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
   for (const t of ts) { try { await pageFx(t.id, "idle-hide", {}); } catch (_) {} }
 }
+// 0.39.8：扩展重载/更新/重新启用后，清掉旧实例注入到各标签页的残留悬浮层（新 SW 起来时 DOM 还在）
+async function fxSweepStale() {
+  let n = 0;
+  try {
+    const ts = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+    for (const t of ts) {
+      try {
+        const r = await inject(t.id, "ISOLATED", function () {
+          const h = document.getElementById("__yh-agent-takeover__");
+          if (h) h.remove();
+          try { window.__yhAgentTakeover = null; } catch (_) {}
+          return !!h;
+        }, [], { timeoutMs: 600, noBadMark: true });
+        if (r) n++;
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return n;
+}
+// 仅在当前没有待命/活动悬浮层时清扫，避免误删正在显示的状态胶囊
+async function fxSweepStaleIfIdle() {
+  try {
+    if (fxActive) return 0;
+    const st = await chrome.storage.session.get(["fxIdle"]);
+    if (st && st.fxIdle) return 0;
+    return await fxSweepStale();
+  } catch (_) { return 0; }
+}
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   if (fxActive) fxIdleApply(tabId).catch(() => {});
   else if (fxIdleOn) fxIdleApply(tabId).catch(() => {});
+  try {
+    chrome.tabs.get(tabId).then((t) => {
+      if (t) chrome.runtime.sendMessage({ type: "activeTabChanged", tabId: t.id, url: t.url || "", title: t.title || "" }).catch(() => {});
+    }).catch(() => {});
+  } catch (_) {}
 });
 chrome.tabs.onRemoved.addListener((tabId) => { _clearPageOpsTab(tabId); delete _frameMap[tabId]; _clearTabBad(tabId); });
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.status === "loading" || info.url) { delete _frameMap[tabId]; _clearPageOpsTab(tabId); _clearTabBad(tabId); }
   if (info.status === "complete" && (fxActive || fxIdleOn)) fxIdleApply(tabId).catch(() => {});
+  if (tab && tab.active && (info.status === "complete" || info.title || info.url)) {
+    try { chrome.runtime.sendMessage({ type: "activeTabChanged", tabId: tab.id, url: tab.url || "", title: tab.title || "" }).catch(() => {}); } catch (_) {}
+  }
   if (recState.active && tabId === recState.tabId && info.status === "complete" && tab && /^https?:\/\//i.test(tab.url || "")) {
     const lastOpen = recState.steps.slice().reverse().find((x) => x && (x.op === "open" || x.url));
     if (!lastOpen || lastOpen.url !== tab.url) {
@@ -982,7 +1157,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 
 // AI 打开的标签页进 AI 标签组（一眼看出哪些页是 AI 开的；用户拖拽中会失败，跳过即可）
 // tabGroups 颜色只接受 blue/cyan/green/grey/orange/pink/purple/red/yellow（teal 会被拒绝）
-const AI_GROUP = { title: RUNTIME_CFG.aiGroupTitle || "ReplayPilot", color: "cyan" };
+const AI_GROUP = { title: RUNTIME_CFG.aiGroupTitle || "BrowserPilot", color: "cyan" };
 async function aiGroupTab(tabId, windowId) {
   try {
     const existing = windowId != null ? await chrome.tabGroups.query({ windowId, title: AI_GROUP.title }) : [];
@@ -1046,7 +1221,7 @@ const _tabToStrikes = {};   // v0.34.1 loading 页面首次注入超时记一次
 function _markTabBad(tabId, ms) { const id = Number(tabId) || 0; if (id) _tabBadUntil[id] = Date.now() + (ms || 12000); }
 function _tabIsBad(tabId) { const id = Number(tabId) || 0; return !!(id && (_tabBadUntil[id] || 0) > Date.now()); }
 function _clearTabBad(tabId) { const id = Number(tabId) || 0; if (id) delete _tabBadUntil[id]; }
-const _PAGEJS_OPS = { click: 1, type: 1, key: 1, hover: 1, drag: 1, snapshot: 1, extract: 1, eval: 1, scroll: 1, patch: 1, vision: 1, replay_step: 1, mine_components: 1,
+const _PAGEJS_OPS = { click: 1, type: 1, key: 1, hover: 1, drag: 1, snapshot: 1, extract: 1, eval: 1, scroll: 1, patch: 1, vision: 1, replay_step: 1, mine_components: 1, login_state: 1,
   im_map: 1, im_list: 1, im_open: 1, im_read: 1 };   // v0.36.0：只读 IM 原语同样走页面引擎，卡死页同规则短路
 async function _execScript(spec, timeoutMs, code, noBadMark) {
   const codeStr = code || "inject_timeout";
@@ -1426,6 +1601,8 @@ async function pageEval(code) {
     } catch (_) {
       fn = new AsyncFn('"use strict";\n' + src);
     }
+    // 0.39.2：放宽 eval 异步时限（12s→30s）。多设备画布/长等待脚本里 8s 等待 + 2.5s 页面操作属正常节奏，
+    // 12s 会误杀并连带 4.5s 注入超时把标签标坏 12 秒，导致后续脚本全部短路。
     let r = await Promise.race([
       fn(),
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error("eval_async_timeout")); }, 30000); })
@@ -1449,7 +1626,7 @@ async function pageEval(code) {
 }
 
 // ---- 0.8.0 声明式页面规格（page_specs/*.json，扩展源读取）：按 urlPattern 匹配当前 URL，返回给页面面板/侧栏
-const PAGE_SPEC_FILES = Array.isArray(RUNTIME_CFG.pageSpecs) ? RUNTIME_CFG.pageSpecs : ["baidu_search.json"];
+const PAGE_SPEC_FILES = Array.isArray(RUNTIME_CFG.pageSpecs) ? RUNTIME_CFG.pageSpecs : (RUNTIME_CFG.enableSycm ? ["baidu_search.json"] : ["baidu_search.json"]);
 let _specCache = null;
 async function loadPageSpecs() {
   if (_specCache) return _specCache;
@@ -1630,13 +1807,279 @@ let relayFails = 0;
 
 // 0.16.0 可推进功能全量：批内 open/close/vision + curTab 跟随；标签组 >8 自动折叠；wait url_contains/selector；hover/drag/scroll container 帧路由；
 // verify 未变自动再探（≤1.2s）；失败自动截图（shot_fail）；snapshot pierce（chrome.debugger 读 closed shadow）；帧内元素按重要性排序并带 score。
+// ==========================================================================
+// 0.46.0 登录态管理：纯判定函数 + 站点探测 + 批量摸底（后台临时标签测完自动关闭，不抢前台焦点）
+// ==========================================================================
+function _normalizeSiteUrl(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (!/^https?:\/\//i.test(s)) s = "https://" + s.replace(/^\/+/, "");
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    if (!u.hostname || u.hostname.indexOf(".") < 0 && u.hostname !== "localhost") return "";
+    return u.href;
+  } catch (_) { return ""; }
+}
+
+// 纯函数：给定页面探测信号判定登录态（便于 Node 单元测试直接抽取执行）
+function _judgeLoginState(p) {
+  p = p || {};
+  const loginBtns = Array.isArray(p.login_buttons) ? p.login_buttons : [];
+  const logoutBtns = Array.isArray(p.logout_buttons) ? p.logout_buttons : [];
+  const hasPass = !!(p.has_password_input || p.frame_has_password);
+  const hasLogout = logoutBtns.length > 0;
+  if (hasPass) {
+    if (p.url_looks_login || loginBtns.length) {
+      return { logged_in: false, confidence: "high", needs_qr: false, reason: "页面存在可见密码输入框（处于登录表单/登录页）" };
+    }
+    if (hasLogout) {
+      return { logged_in: true, confidence: "medium", needs_qr: false, reason: "页面有「" + logoutBtns[0] + "」入口（密码框可能是修改密码弹窗）" };
+    }
+    return { logged_in: false, confidence: "medium", needs_qr: false, reason: "当前页显示密码输入框且未见退出登录入口" };
+  }
+  if (p.explicit_logged_out) {
+    return { logged_in: false, confidence: "high", needs_qr: false, reason: "页面明确提示「未登录/登录已过期」" };
+  }
+  if (p.url_looks_login) {
+    if (p.qr_login) {
+      return { logged_in: false, confidence: "high", needs_qr: true, reason: "当前停留在扫码登录页（无密码输入框，需扫码或切换账号密码登录）" };
+    }
+    return { logged_in: false, confidence: "medium", needs_qr: false, reason: "当前页面 URL 为登录/认证地址，且未检测到已登录标识" };
+  }
+  if (hasLogout) {
+    return { logged_in: true, confidence: "high", needs_qr: false, reason: "页面存在「" + logoutBtns[0] + "」入口且无密码框" };
+  }
+  if (p.login_wall_phrase) {
+    return { logged_in: false, confidence: "medium", needs_qr: false, reason: "页面出现「" + p.login_wall_phrase + "」登录提示" };
+  }
+  if (loginBtns.length > 0 && !(Number(p.avatar_count) > 0)) {
+    return { logged_in: false, confidence: "medium", needs_qr: false, reason: "页面顶部有「" + loginBtns[0] + "」入口且未见用户头像/退出标识" };
+  }
+  if (loginBtns.length > 0 && Number(p.avatar_count) > 0) {
+    return { logged_in: null, confidence: "low", needs_qr: false, reason: "页面同时出现登录按钮与用户头像元素，登录态不明确" };
+  }
+  if (p.has_session_like_cookie && Number(p.avatar_count) > 0) {
+    return { logged_in: true, confidence: "medium", needs_qr: false, reason: "存在会话 Cookie 且页面顶部有用户头像区域" };
+  }
+  if (p.has_session_like_cookie) {
+    return { logged_in: true, confidence: "low", needs_qr: false, reason: "检测到疑似会话 Cookie，但页面未展示明确退出入口（建议在具体功能页留意权限提示）" };
+  }
+  return { logged_in: null, confidence: "low", needs_qr: false, reason: "页面未见明确登录或退出标识（部分网站只在个人中心或具体操作时才校验登录态）" };
+}
+
+function _hostMatchesSite(targetHost, candidateHost) {
+  targetHost = String(targetHost || "").toLowerCase().replace(/^www\./, "");
+  candidateHost = String(candidateHost || "").toLowerCase().replace(/^www\./, "");
+  if (!targetHost || !candidateHost) return false;
+  if (targetHost === candidateHost) return true;
+  try { return domainMatchesHost(targetHost, candidateHost) || domainMatchesHost(candidateHost, targetHost); } catch (_) {}
+  return candidateHost.endsWith("." + targetHost) || targetHost.endsWith("." + candidateHost);
+}
+
+async function _savedAccountInfoForUrl(targetUrl) {
+  try {
+    const metas = await listAccountsMeta([targetUrl], false);
+    const matched = (metas || []).filter((x) => x && x.matched);
+    if (!matched.length) return { has_saved_account: false, can_auto_login: false, account_id: "", account_label: "", account_username: "" };
+    const pref = matched.find((x) => x.auto_login !== false) || matched[0];
+    return {
+      has_saved_account: true,
+      can_auto_login: pref.auto_login !== false,
+      account_id: String(pref.id || ""),
+      account_label: String(pref.label || ""),
+      account_username: String(pref.username || ""),
+      account_domains: Array.isArray(pref.domains) ? pref.domains : []
+    };
+  } catch (_) {
+    return { has_saved_account: false, can_auto_login: false, account_id: "", account_label: "", account_username: "" };
+  }
+}
+
+async function _probeTabLoginState(tabId) {
+  const t = await chrome.tabs.get(tabId);
+  const url = String((t && t.url) || "");
+  if (!/^https?:\/\//i.test(url)) {
+    return { ok: false, error: "non_web_url", url, title: (t && t.title) || "", tab_id: tabId, logged_in: null, reason: "非 http(s) 页面无法探测登录态" };
+  }
+  let pr = null;
+  try {
+    pr = await inject(tabId, "ISOLATED", pageFn("auth_probe"), [], { timeoutMs: 6000, noBadMark: true });
+  } catch (_) {}
+  if (!pr || !pr.ok) {
+    // 极端情况下注入失败也走 Cookie/URL 兜底信号
+    pr = { ok: true, url, title: t.title || "", has_password_input: false, url_looks_login: /login|signin|passport/i.test(url), qr_login: false, login_buttons: [], logout_buttons: [], avatar_count: 0, inject_failed: true };
+  }
+  let frameHasPass = false;
+  // 主帧无密码框且像登录页或页上有登录入口时，补查跨域登录 iframe（如 passport 登录框）
+  if (!pr.has_password_input && (pr.url_looks_login || (pr.login_buttons && pr.login_buttons.length))) {
+    try {
+      const framesP = probeLoginStatesAllFrames(tabId);
+      const frames = await Promise.race([framesP, new Promise((res) => setTimeout(() => res([]), 3500))]);
+      frameHasPass = (frames || []).some((x) => x && x.has_password_input);
+      if (frames && frames.some((x) => x && x.has_captcha) && !pr.has_captcha) pr.has_captcha_frame = true;
+    } catch (_) {}
+  }
+  let cookieCount = 0, sessionLike = false;
+  try {
+    const origin = new URL(url).origin;
+    const cookies = await chrome.cookies.getAll({ url: origin });
+    cookieCount = Array.isArray(cookies) ? cookies.length : 0;
+    sessionLike = (cookies || []).some((c) => /sess|sid$|^sid|token|auth|_m_h5_tk|passport|ticket|remember/i.test(String(c && c.name || "")));
+  } catch (_) {}
+  const input = Object.assign({}, pr, { frame_has_password: frameHasPass, has_session_like_cookie: sessionLike });
+  const verdict = _judgeLoginState(input);
+  const host = hostOfUrl(pr.url || url);
+  return {
+    ok: true,
+    url: pr.url || url,
+    host,
+    title: String(pr.title || t.title || ""),
+    tab_id: tabId,
+    logged_in: verdict.logged_in,
+    confidence: verdict.confidence,
+    needs_qr: !!verdict.needs_qr,
+    reason: verdict.reason,
+    signals: {
+      has_password_input: !!pr.has_password_input || frameHasPass,
+      login_buttons: (pr.login_buttons || []).slice(0, 5),
+      logout_buttons: (pr.logout_buttons || []).slice(0, 5),
+      login_wall_phrase: pr.login_wall_phrase || "",
+      url_looks_login: !!pr.url_looks_login,
+      qr_login: !!pr.qr_login,
+      avatar_count: Number(pr.avatar_count || 0),
+      cookie_count: cookieCount,
+      inject_failed: !!pr.inject_failed
+    }
+  };
+}
+
+async function _findOpenTabsForSite(targetUrl) {
+  const th = hostOfUrl(targetUrl);
+  const tabs = await chrome.tabs.query({});
+  const matched = [];
+  for (const t of tabs || []) {
+    const u = String((t && t.url) || "");
+    if (!/^https?:\/\//i.test(u)) continue;
+    if (_hostMatchesSite(th, hostOfUrl(u))) matched.push(t);
+  }
+  matched.sort((a, b) => {
+    const ea = hostOfUrl(a.url).toLowerCase() === th.toLowerCase() ? 0 : 1;
+    const eb = hostOfUrl(b.url).toLowerCase() === th.toLowerCase() ? 0 : 1;
+    if (ea !== eb) return ea - eb;
+    return (b.active ? 1 : 0) - (a.active ? 1 : 0);
+  });
+  return matched;
+}
+
+async function _checkOneSiteLogin(inputRaw, opts) {
+  opts = opts || {};
+  const targetUrl = _normalizeSiteUrl(opts.url || inputRaw || "");
+  let tabId = Number(opts.tab_id || 0) || null;
+  let tempCreated = false;
+  let usedUrl = targetUrl || "";
+  let keepOpen = !!opts.keep_open;
+  try {
+    let probeRes = null;
+    if (tabId) {
+      try { await chrome.tabs.get(tabId); } catch (_) { tabId = null; }
+    }
+    if (tabId && opts.navigate && targetUrl) {
+      await chrome.tabs.update(tabId, { url: targetUrl, active: !!opts.active });
+      await waitComplete(tabId, Math.min(Number(opts.timeout_ms) || 8000, 10000));
+      await sleep(300);
+      usedUrl = targetUrl;
+    } else if (!tabId && targetUrl) {
+      const openTabs = await _findOpenTabsForSite(targetUrl);
+      if (openTabs.length) {
+        tabId = openTabs[0].id;
+        usedUrl = targetUrl;
+        if (opts.navigate) {
+          await chrome.tabs.update(tabId, { url: targetUrl, active: !!opts.active });
+          await waitComplete(tabId, Math.min(Number(opts.timeout_ms) || 8000, 10000));
+          await sleep(300);
+        }
+      } else if (opts.open_tab !== false) {
+        const created = await chrome.tabs.create({ url: targetUrl, active: !!opts.active });
+        tabId = created && created.id;
+        tempCreated = true;
+        if (tabId) {
+          await waitComplete(tabId, Math.min(Number(opts.timeout_ms) || 8000, 9000));
+          await sleep(300);
+          await settle(tabId, {}, 900);
+          usedUrl = targetUrl;
+        }
+      } else {
+        const acct = await _savedAccountInfoForUrl(targetUrl);
+        return Object.assign({
+          ok: true, checked: false, input: String(inputRaw || opts.url || ""), url: targetUrl, host: hostOfUrl(targetUrl), tab_id: null,
+          is_open_tab: false, logged_in: null, confidence: "none", needs_qr: false,
+          reason: "该网站当前没有打开的标签页（未开临时标签探测，可传 open_tab=true 实测真实登录态）"
+        }, acct);
+      }
+    }
+    if (!tabId) {
+      return { ok: false, error: "no_tab_id", logged_in: null, reason: "未能获取或打开目标标签页" };
+    }
+    probeRes = await _probeTabLoginState(tabId);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    const landed = String((t && t.url) || probeRes.url || usedUrl || "");
+    let closedTemp = false;
+    if (tempCreated && !keepOpen) {
+      try { await chrome.tabs.remove(tabId); closedTemp = true; } catch (_) {}
+    }
+    const acct = await _savedAccountInfoForUrl(landed || targetUrl || usedUrl);
+    const out = Object.assign({}, probeRes, acct, {
+      checked: true,
+      input: String(inputRaw || opts.url || ""),
+      url: landed || probeRes.url || targetUrl,
+      host: hostOfUrl(landed || probeRes.url || targetUrl) || hostOfUrl(targetUrl),
+      tab_id: closedTemp ? null : tabId,
+      is_open_tab: !closedTemp,
+      temp_tab_closed: closedTemp,
+      reused_tab: !tempCreated
+    });
+    return out;
+  } catch (e) {
+    let closedOnErr = false;
+    if (tempCreated && tabId) {
+      try { await chrome.tabs.remove(tabId); closedOnErr = true; } catch (_) {}
+    }
+    const acct = targetUrl ? await _savedAccountInfoForUrl(targetUrl) : { has_saved_account: false, can_auto_login: false };
+    return Object.assign({
+      ok: false, checked: false, error: String((e && e.message) || e || "login_probe_error"),
+      input: String(inputRaw || opts.url || ""), url: targetUrl, host: targetUrl ? hostOfUrl(targetUrl) : "",
+      logged_in: null, confidence: "none",
+      reason: "探测该网站登录态时出错（" + String((e && e.message) || e || "").slice(0, 80) + "）",
+      temp_tab_closed: closedOnErr
+    }, acct);
+  }
+}
+
+function _attachLoginPolicyHint(item) {
+  if (!item || typeof item !== "object") return item;
+  const host = item.host || (item.url ? hostOfUrl(item.url) : "") || "该网站";
+  if (item.logged_in === true) {
+    item.policy_hint = host + " 当前已登录：直接复用现有登录态读取/操作，不要重复登录。";
+  } else if (item.logged_in === false) {
+    const auto = item.can_auto_login ? "可优先调用 browser_login(url=\"" + (item.url || item.input || "") + "\"，account_id=\"" + (item.account_id || "") + "\") 用本机已存账号自动登录" : (
+      item.needs_qr ? "当前是扫码登录页（本机未存可用密码或处于扫码界面），需用 browser_open 打开登录页请用户扫码" :
+        (item.has_saved_account ? "本机有该站账号但自动登录未开启，请提示用户在「账号」里开启或手动登录" : "本机账号库未存该站账号，需请用户提供账号密码或在页面手动登录/扫码")
+    );
+    item.policy_hint = host + " 当前未登录。先判断你的任务不登录能否完成：若只需公开信息且不登录就能拿到答案，可不登录直接做并注明是未登录公开视角；若任务必须登录才能完成（后台/本店数据/会员正文/账户操作），必须先登录再使用——" + auto + "。遇到滑块/短信/扫码等 needs_human 提示请交用户完成，不要未登录编造结果。";
+  } else {
+    item.policy_hint = host + " 登录态暂不明确（" + (item.reason || "信号不足") + "）。若接下来要读取的是只有登录后才能看到的后台/个人数据，可先进入具体业务页用 browser_snapshot 或 browser_login_state 再确认；若只需要公开内容可直接进行。";
+  }
+  return item;
+}
+
 async function browserOp(op, a) {
   a = a || {};
   try { const _ot = Number(a.tab_id || 0); if (_ot) _curOpTabId = _ot; } catch (_) {}
   // v0.33.0：每个动作前刷新一次后台/前台模式（缓存 1s 内复用），Options 切换后下一个动作立即生效
   try { await _envModeNow(); } catch (_) {}
   // v0.31.0 硬风控冷却预检：冷却期内拦截一切写入/动作/接口重放，仅放行只读感知与标签管理
-  if (["open", "tabs", "snapshot", "extract", "wait", "scroll", "vision", "close", "im_map", "im_list", "im_open", "im_read", "im_sync", "read_composer"].indexOf(op) < 0) {
+  if (["open", "tabs", "snapshot", "extract", "wait", "scroll", "vision", "close", "login_state", "login_sites", "im_map", "im_list", "im_open", "im_read", "im_sync", "read_composer"].indexOf(op) < 0) {
     if (!(op === "api" && String(a.action || "") === "list")) {
       try {
         const tid = a.tab_id || await activeTabId();
@@ -1673,27 +2116,46 @@ async function browserOp(op, a) {
         try {
           const sel = args[0], txt = args[1], idx = args[2];
           const pickEd = (n) => (n && (n.isContentEditable || n.tagName === "INPUT" || n.tagName === "TEXTAREA")) ? n : null;
+          // 0.40.0 修复：只有「消息输入框」里的残留文字才算未发出的草稿。
+          // 搜索框（type=search 或 placeholder/aria-label 含 搜索/search/query 等）提交后仍保留关键词，
+          // 之前把它误判为未发出草稿，导致每轮搜索任务结束都冒出「断点续跑」。
+          const _sgMeta = (n) => {
+            const g = (k) => { try { return String(n.getAttribute(k) || ""); } catch (_) { return ""; } };
+            const cls = (typeof n.className === "string") ? n.className : "";
+            return (g("placeholder") + " " + g("aria-label") + " " + g("name") + " " + g("id") + " " + g("role") + " " + cls).toLowerCase();
+          };
+          const _sgIsComposer = (n) => {
+            if (!n || !pickEd(n)) return false;
+            const meta = _sgMeta(n);
+            const strongMsg = /消息|聊天|回复|发送|留言|评论|私信|message|chat|reply|send|comment|inbox|compose/.test(meta);
+            const searchish = /搜索|搜一下|搜一搜|查找|查询|关键词|search|query|keyword/.test(meta);
+            const tp = String((n.getAttribute && n.getAttribute("type")) || "").toLowerCase();
+            if (tp === "search") return false;
+            if (searchish && !strongMsg) return false;
+            if (strongMsg) return true;
+            return !!(n.isContentEditable || n.tagName === "TEXTAREA");
+          };
           let el = null;
-          if (sel) { try { el = document.querySelector(sel); } catch (_) {} }
+          if (sel) { try { el = document.querySelector(sel); } catch (_) {} if (el && !_sgIsComposer(el)) el = null; }
           if (!el) {
             const ae = pickEd(document.activeElement);
-            if (ae) {
+            if (ae && _sgIsComposer(ae)) {
               const av = String(ae.isContentEditable ? (ae.textContent || "") : (ae.value || ""));
               if (!txt || av.indexOf(txt.slice(0, Math.min(8, txt.length))) >= 0) el = ae;
             }
           }
           if (!el) {
-            const eds = Array.from(document.querySelectorAll("textarea, [contenteditable=true], [contenteditable=''], input[type=text]")).map(pickEd).filter(Boolean);
+            const eds = Array.from(document.querySelectorAll("textarea, [contenteditable=true], [contenteditable=''], input[type=text], input:not([type])")).map(pickEd).filter(Boolean).filter(_sgIsComposer);
             for (const cand of eds) {
               const cv = String(cand.isContentEditable ? (cand.textContent || "") : (cand.value || ""));
               if (txt && cv.indexOf(txt.slice(0, Math.min(12, txt.length))) >= 0) { el = cand; break; }
             }
             if (!el && eds.length) el = eds[0];
           }
-          if (!el) return { ok: false, error: "composer_not_found" };
+          if (!el) return { ok: false, error: "composer_not_found", still: false };
           const v = String(el.isContentEditable ? (el.textContent || "") : (el.value != null ? el.value : ""));
           const still = (v.trim().length > 0) && (txt ? v.indexOf(txt.slice(0, Math.min(12, txt.length))) >= 0 : v.trim().length > 0);
-          return { ok: true, still: still, len: v.length, preview: v.slice(0, 60), tab_id: tid };
+          return { ok: true, still: still, len: v.length, preview: v.slice(0, 60), tab_id: tid, composer: true };
         } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
       }, [String(a.selector || ""), String(a.text || ""), (a.index != null ? Number(a.index) : null)], { timeoutMs: 2500, noBadMark: true });
       return rr && typeof rr === "object" ? rr : { ok: false, error: "read_composer_empty" };
@@ -1703,17 +2165,51 @@ async function browserOp(op, a) {
   // 0.7.0 Macro-Batching：一次 relay 里顺序跑多步（最多 12 步，遇错即停，聚合四段 telemetry），减少模型往返
   if (op === "do" || op === "batch") {
     const spec = a || {};
-    const steps = Array.isArray(spec.steps) ? spec.steps.slice(0, 12) : [];
+    let _rawSteps = spec.steps;
+    if (typeof _rawSteps === "string") {
+      try { _rawSteps = JSON.parse(_rawSteps); } catch (_) { return { ok: false, error: "invalid_steps", message: "steps 不是合法 JSON 数组，整批未执行。" }; }
+    }
+    if (!Array.isArray(_rawSteps) || !_rawSteps.length) return { ok: false, error: "invalid_steps", message: "browser_do 需要非空 steps 数组，整批未执行。" };
+    if (_rawSteps.length > 12) return { ok: false, error: "too_many_steps", max_steps: 12, got_steps: _rawSteps.length, message: "单次 browser_do 最多 12 步（收到 " + _rawSteps.length + " 步），整批未执行，未丢弃任何尾部步骤；请拆成多次调用。" };
+    const steps = _rawSteps;
     const t0 = Date.now();
+    const _budgetMs = Math.max(12000, Math.min(86000, Number(spec._batch_budget_ms) || Math.min(86000, steps.length * 7000 + 8000)));
+    const _cancelBox = (spec && spec._cancel_box && typeof spec._cancel_box === "object") ? spec._cancel_box : null;
+    const _batchCancelled = () => _stopped() || !!(_cancelBox && _cancelBox.cancelled);
     const tel = { observe_ms: 0, act_ms: 0, wait_ms: 0 };
     const results = [];
-    let okAll = steps.length > 0;
-    let curTab = Number(spec.tab_id) || null;   // 0.16.0：批内 open 的标签页自动成为后续步骤的 tab_id（close 关闭它）
+    const failedSteps = [];
+    let okAll = true;
+    let curTab = Number(spec.tab_id) || null;
+    let curUrl = String(spec.url || "");
     let prevBatchActionAt = 0;
+
+    const _succeededIdx = () => {
+      const arr = [];
+      for (let k = 0; k < results.length; k++) if (results[k] && results[k].ok) arr.push(k);
+      return arr;
+    };
+    const _telOut = () => ({ total_ms: Date.now() - t0, observe_ms: tel.observe_ms, act_ms: tel.act_ms, wait_ms: tel.wait_ms });
+    const _summaryNote = (reasonText) => (
+      "批量未全部完成（" + reasonText + "）：共 " + steps.length + " 步，已执行回执 " + results.length + " 步，成功索引见 succeeded_steps（" + _succeededIdx().length + " 步成功），尚未执行的步骤数 " + (steps.length - results.length) +
+      "（从 next_step_index=" + (results.length < steps.length ? results.length : -1) + " 起未执行）。请先用轻量 snapshot/read_text 核对页面真实现状，只补确实未完成的步骤，切勿把整批从头重发导致重复点击/重复输入。"
+    );
+
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i] || {};
-      if (_stopped()) { results.push({ op: String(s.op || ""), ok: false, error: "运营已停止操作", stopped: true }); okAll = false; break; }
+      if (_batchCancelled()) {
+        okAll = false;
+        return { ok: false, cancelled: true, stopped: _stopped(), partial_ok: results.some((x) => x && x.ok), error: "batch_cancelled", tab_id: curTab != null ? curTab : undefined, url: curUrl || undefined, results: results, steps_done: results.length, steps_ok: _succeededIdx().length, succeeded_steps: _succeededIdx(), failed_steps: failedSteps, unexecuted_count: steps.length - results.length, next_step_index: results.length, note_for_model: _summaryNote("收到停止/取消指令"), telemetry: _telOut() };
+      }
       const sop = String(s.op || ""), sargs = Object.assign({}, s.args || {});
+      const _estSub = sop === "open" ? (Number(sargs.timeout_ms || 8000) + 3000)
+        : (sop === "wait" ? (Number(sargs.ms || 2000) + 4000)
+          : (["click", "type", "key", "hover", "drag"].indexOf(sop) >= 0 ? Math.max(11000, Number(sargs.timeout_ms || 8000) + 3000) : 8000));
+      // 墙钟预算保护：剩余预算不足以容纳下一步（且不是首步）时，在子步边界干净收尾，绝不拖到外层硬超时中途砍断写操作
+      if (i > 0 && (Date.now() - t0 + Math.min(_estSub, 8000) > _budgetMs || _budgetMs - (Date.now() - t0) < 4000)) {
+        okAll = false;
+        return { ok: false, partial_ok: results.some((x) => x && x.ok), budget_stopped: true, error: "batch_budget_reached", timeout_scope: "batch", retryable: false, tab_id: curTab != null ? curTab : undefined, url: curUrl || undefined, results: results, steps_done: results.length, steps_ok: _succeededIdx().length, succeeded_steps: _succeededIdx(), failed_steps: failedSteps, unexecuted_count: steps.length - results.length, next_step_index: results.length, note_for_model: _summaryNote("接近批量总时限，已在子步边界安全停止未开始的后续步骤"), telemetry: _telOut() };
+      }
       if (!sargs.tab_id && curTab != null && ((sop !== "open" && sop !== "tabs") || (sop === "open" && sargs.action && sargs.action !== "goto"))) sargs.tab_id = curTab;
       if (s.backend && !sargs.backend) sargs.backend = s.backend;
       if (["click", "type", "key", "hover", "drag", "open"].indexOf(sop) >= 0 && prevBatchActionAt) {
@@ -1731,16 +2227,32 @@ async function browserOp(op, a) {
       if (_btidSub && (_PAGEJS_OPS[sop] || (sop === "wait" && sargs.network_idle !== false)) && _tabIsBad(_btidSub)) {
         r = { ok: false, error: "tab_unresponsive", timeout_scope: "tab_breaker", retryable: false, tab_id: _btidSub, message: "目标标签页刚超时无响应，批量任务已短路停止，避免后续步骤排大队。" };
       } else {
-        const _subB = sop === "open" ? (Number(sargs.timeout_ms || 8000) + 3000) : (sop === "wait" ? (Number(sargs.ms || 2000) + 4000) : 6500);
+        const _subB = sop === "open" ? (Number(sargs.timeout_ms || 8000) + 3000)
+          : (sop === "wait" ? (Number(sargs.ms || 2000) + 4000)
+            : (["click", "type", "key", "hover", "drag"].indexOf(sop) >= 0 ? Math.max(11000, Number(sargs.timeout_ms || 8000) + 3000) : 6500));
+        const _remMs = Math.max(4500, _budgetMs - (Date.now() - t0));
+        const _useB = Math.min(20000, Math.max(4500, Math.min(_subB, _remMs)));
         try {
-          r = await _withTimeout(browserOp(sop, sargs), Math.min(20000, Math.max(4500, _subB)), "step_timeout");
+          r = await _withTimeout(browserOp(sop, sargs), _useB, "step_timeout");
         } catch (_eSub) {
-          if (String((_eSub && _eSub.message) || "") === "step_timeout" && _btidSub && sop !== "wait") _markTabBad(_btidSub, 12000);
-          r = { ok: false, error: "step_timeout", timeout_scope: "sub_step", message: "批量中第 " + (i + 1) + " 步（" + sop + "）超过子步时限已中止" };
+          // 0.46.2：普通子步超时不把标签页拉黑 12s（子步 _withTimeout 只是不再等 Promise，底层动作可能仍在收尾，拉黑会误伤后续读取）；
+          // 同时对写操作超时明确提示「副作用可能已发生」，避免模型盲目重试造成重复提交
+          const _wSop = ["click", "type", "key", "hover", "drag"].indexOf(sop) >= 0;
+          r = { ok: false, error: "step_timeout", timeout_scope: "sub_step", retryable: false,
+                message: "批量中第 " + (i + 1) + " 步（" + sop + "）超过子步时限（" + Math.round(_useB / 1000) + "s）未返回",
+                note_for_model: _wSop ? "该写操作超时后页面可能已经完成点击/输入，务必先用 snapshot/read_text 检查真实结果，不要直接重发。" : "可先换轻量读取或缩短子步参数后单独重试本步。" };
         }
       }
       if (["click", "type", "key", "hover", "drag", "open"].indexOf(sop) >= 0) prevBatchActionAt = Date.now();
-      if (sop === "open" && r && r.ok && r.tab && r.tab.id) curTab = r.tab.id;
+      if (r && typeof r === "object") {
+        if (sop === "open" && r.tab && r.tab.id) { curTab = r.tab.id; curUrl = r.url || r.tab.url || curUrl; }
+        else if (sop === "open" && r.tab_id) { curTab = r.tab_id; if (r.url) curUrl = r.url; }
+        else if (r.ok && r.opened_new_tab && r.new_tab_id) { curTab = r.new_tab_id; curUrl = r.url || curUrl; }
+        else if (r.ok && r.tab_id) { curTab = r.tab_id; if (r.url) curUrl = r.url; }
+        else if (r.url) curUrl = r.url;
+        if (!r.tab_id && curTab != null) r.tab_id = curTab;
+        if (!r.url && curUrl) r.url = curUrl;
+      }
       if (sop === "close" && r && r.ok) curTab = null;
       const t = (r && r.telemetry) || {};
       tel.observe_ms += t.observe_ms || 0; tel.act_ms += t.act_ms || 0; tel.wait_ms += t.wait_ms || 0;
@@ -1751,22 +2263,23 @@ async function browserOp(op, a) {
         const htid = curTab || sargs.tab_id;
         const hhost = _hostOf(r.url);
         const hcd = hhost ? await triggerCooldown(htid, hhost, r.capabilities.risk_reason || "hard_snapshot") : null;
-        return { ok: false, needs_human: "hard_risk", hard_risk: true, risk_level: "hard", error: "hard_risk_block", host: hhost, cooldown_until: hcd ? hcd.until : undefined, cooldown_sec: hcd ? Math.ceil((hcd.until - Date.now()) / 1000) : undefined, message: "页面检测到平台硬风控/限制访问提示（非普通滑块），已自动开启保护性冷却并断开调试器。请勿立即点击重试，需由运营在侧栏冷却卡确认解除。", results: results, steps_done: results.length, telemetry: { total_ms: Date.now() - t0, observe_ms: tel.observe_ms, act_ms: tel.act_ms, wait_ms: tel.wait_ms } };
+        return { ok: false, needs_human: "hard_risk", hard_risk: true, risk_level: "hard", error: "hard_risk_block", host: hhost, cooldown_until: hcd ? hcd.until : undefined, cooldown_sec: hcd ? Math.ceil((hcd.until - Date.now()) / 1000) : undefined, message: "页面检测到平台硬风控/限制访问提示（非普通滑块），已自动开启保护性冷却并断开调试器。请勿立即点击重试，需由运营在侧栏冷却卡确认解除。", partial_ok: _succeededIdx().length > 0, results: results, steps_done: results.length, steps_ok: _succeededIdx().length, succeeded_steps: _succeededIdx(), failed_steps: failedSteps, note_for_model: _summaryNote("遇到硬风控需人工处理"), telemetry: _telOut() };
       }
       if (sop === "snapshot" && r && r.ok && r.capabilities && r.capabilities.verification_overlay) {
         okAll = false;
-        return { ok: false, needs_human: "verification", message: "当前页面检测到安全验证/滑块弹层，请在页面中手动完成验证，完成后点击下方按钮继续。", results: results, steps_done: results.length, telemetry: { total_ms: Date.now() - t0, observe_ms: tel.observe_ms, act_ms: tel.act_ms, wait_ms: tel.wait_ms } };
+        return { ok: false, needs_human: "verification", message: "当前页面检测到安全验证/滑块弹层，请在页面中手动完成验证，完成后点击下方按钮继续。", partial_ok: _succeededIdx().length > 0, results: results, steps_done: results.length, steps_ok: _succeededIdx().length, succeeded_steps: _succeededIdx(), failed_steps: failedSteps, note_for_model: _summaryNote("遇到滑块验证需人工处理"), telemetry: _telOut() };
       }
       if (!(r && r.ok)) {
         okAll = false;
+        failedSteps.push({ index: i, op: sop, error: (r && (r.error || r.message)) || "fail", url: (r && r.url) || (sargs && sargs.url) || curUrl || "" });
         if (r && r.needs_human) {
-          const nhOut = { ok: false, needs_human: r.needs_human, error: r.error || "", message: r.message || "", results: results, steps_done: results.length, telemetry: { total_ms: Date.now() - t0, observe_ms: tel.observe_ms, act_ms: tel.act_ms, wait_ms: tel.wait_ms } };
+          const nhOut = { ok: false, needs_human: r.needs_human, error: r.error || "", message: r.message || "", tab_id: curTab != null ? curTab : undefined, url: curUrl || undefined, results: results, steps_done: results.length, steps_ok: _succeededIdx().length, succeeded_steps: _succeededIdx(), partial_ok: _succeededIdx().length > 0, failed_steps: failedSteps, unexecuted_count: steps.length - results.length, next_step_index: results.length, note_for_model: _summaryNote("需要人工介入"), telemetry: _telOut() };
           for (const kk of ["cooldown_until", "cooldown_sec", "cooldown_min", "host", "risk_level", "risk_reason", "hard_risk"]) { if (r[kk] !== undefined) nhOut[kk] = r[kk]; }
           return nhOut;
         }
-        // 0.21.0 透传失败子步骤的关键诊断信息（错误原因、遮挡与弹窗关闭坐标），避免上层只看到笼统的 ok=false
-        const failOut = { ok: false, results: results, steps_done: results.length, telemetry: { total_ms: Date.now() - t0, observe_ms: tel.observe_ms, act_ms: tel.act_ms, wait_ms: tel.wait_ms } };
+        const failOut = { ok: false, partial_ok: _succeededIdx().length > 0, steps_ok: _succeededIdx().length, succeeded_steps: _succeededIdx(), unexecuted_count: steps.length - results.length, next_step_index: results.length, tab_id: curTab != null ? curTab : undefined, url: (r && (r.url || (r.tab && r.tab.url))) || curUrl || undefined, results: results, steps_done: results.length, telemetry: _telOut() };
         if (r) {
+          for (const fk of ["timeout_scope", "code", "retryable", "url_matches_target", "landed_url", "step_index"]) { if (r[fk] !== undefined) failOut[fk] = r[fk]; }
           if (r.error) failOut.error = r.error;
           if (r.stopped) failOut.stopped = true;
           if (r.covered) failOut.covered = true;
@@ -1775,10 +2288,20 @@ async function browserOp(op, a) {
           if (r.hint) failOut.hint = r.hint;
           for (const kk of ["cooldown_until", "cooldown_sec", "cooldown_min", "host", "risk_level", "hard_risk"]) { if (r[kk] !== undefined) failOut[kk] = r[kk]; }
         }
-        return failOut;
+        failOut.failed_steps = failedSteps;
+        const _writeLike = ["click", "type", "key", "hover", "drag", "patch", "close"].indexOf(sop) >= 0;
+        const _hardStop = !!(r && (r.stopped || r.timeout_scope === "tab_breaker"));
+        if (_writeLike || _hardStop || r.error === "tab_unresponsive") {
+          failOut.note_for_model = _summaryNote(_writeLike ? ("写操作子步 " + sop + " 未成功，为避免重复写入已停止后续步骤") : "遇到需立即中止的错误");
+          return failOut;
+        }
+        failOut.note_for_model = "只读/导航子步未完全成功，已继续尝试后续只读步骤，详见 results。";
+        continue;
       }
     }
-    return { ok: okAll, tab_id: curTab != null ? curTab : undefined, results: results, steps_done: results.length, telemetry: { total_ms: Date.now() - t0, observe_ms: tel.observe_ms, act_ms: tel.act_ms, wait_ms: tel.wait_ms } };
+    const _partialOk = !okAll && results.some((x) => x && x.ok);
+    const _sIdx = _succeededIdx();
+    return { ok: okAll, partial_ok: _partialOk, tab_id: curTab != null ? curTab : undefined, url: curUrl || undefined, results: results, steps_done: results.length, steps_ok: _sIdx.length, succeeded_steps: _sIdx, failed_steps: failedSteps, unexecuted_count: 0, note_for_model: (!okAll ? "批量中有子步未成功（见 failed_steps），其余可独立执行的只读步骤已跑完；请直接查看 results 里已返回的 text/快照与落地 URL 判断现状，不要盲目整批重跑。" : undefined), telemetry: _telOut() };
   }
   _tel = { observe_ms: 0, act_ms: 0, wait_ms: 0 };
   const t0 = Date.now();
@@ -1866,28 +2389,29 @@ async function _browserOp(op, a) {
         if (!wc && !(_stOpen1 && _stOpen1.ok)) {
           return { ok: false, error: "page_load_timeout", code: "page_load_timeout", timeout_scope: "navigation", retryable: true, action, wait_timed_out: true, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "" }, message: '导航/刷新指令已下发，但页面在限时内仍未加载完成（原文档脚本可能仍在阻塞）。请先 browser_wait(ms=1200, network_idle=false) 等 1.2 秒，再 browser_snapshot 确认新页面 URL；若 URL 未变可再执行一次 browser_open(action=reload, tab_id 指定当前标签)，不要直接点击或输入。' };
         }
-        return { ok: true, action, wait_timed_out: wc ? undefined : true, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "" } };
+        const _bOut = { ok: true, action, url: t2.url, tab_id: t2.id, wait_timed_out: wc ? undefined : true, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "" } };
+        return a.shot ? await _stepShot(t2.id, _bOut) : _bOut;
       }
       if (a.tab_id) {
         const tabId = Number(a.tab_id);
         await assertWebTab(tabId);
         if (a.active !== false) await followTab(tabId, "打开页面");
         delete _frameMap[tabId];
+        let fromUrl = "";
+        try { fromUrl = String(((await chrome.tabs.get(tabId)) || {}).url || ""); } catch (_) {}
         const tCur = await chrome.tabs.update(tabId, { url: a.url, active: a.active !== false && _mayBringToFront("ai") });
         if (a.active !== false && tCur && Number.isInteger(tCur.groupId) && tCur.groupId >= 0) {
           try { await chrome.tabGroups.update(tCur.groupId, { collapsed: false }); } catch (_) {}
         }
+        await sleep(200);   // 0.44.0：先等 Chrome 离开旧 complete 状态，避免 waitComplete 秒回旧页（假成功）
         const wc = await waitComplete(tabId, a.timeout_ms || 8000);
-        const t2 = await chrome.tabs.get(tabId);
         const _stOpen2 = await settle(tabId, { quiet_ms: 80 }, 500);
         if (a.active !== false) await followTab(tabId, "页面已就绪");
         await pageFx(tabId, "start", { label: "已打开页面", thinking: true });
         await pageFx(tabId, "done", { label: "页面已就绪" });
-        const _uOk2 = !a.url || (_normUrlNoHash(String(t2.url || "")) === _normUrlNoHash(String(a.url)));
-        if (!_uOk2 || (!wc && !(_stOpen2 && _stOpen2.ok))) {
-          return { ok: false, error: "page_load_timeout", code: "page_load_timeout", timeout_scope: "navigation", retryable: true, action: "goto", wait_timed_out: true, url_matches_target: _uOk2, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "" }, message: '页面跳转指令已下发，但目标页面尚未完成跳转/就绪（当前 URL 仍是旧页或加载超时）。请先 browser_wait(ms=1200, network_idle=false) 等 1.2 秒，再 browser_snapshot 确认 URL 是否已变为目标地址，再决定点击或重新打开；不要直接连点。' };
-        }
-        return { ok: true, action: "goto", reused_tab: true, wait_timed_out: wc ? undefined : true, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "" } };
+        const outG = await _openGotoResult(tabId, "goto", fromUrl, a.url, wc, _stOpen2, { reused_tab: true });
+        if (outG.ok && a.shot) return await _stepShot(tabId, outG);
+        return outG;
       }
       let winId;
       try { const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }); winId = w && w.id; } catch (_) {}
@@ -1904,7 +2428,8 @@ async function _browserOp(op, a) {
             try { await _bringToFront(exact.id, "ai"); } catch (_) {}
             await pageFx(exact.id, "start", { label: "已切换到目标页", thinking: true });
             await pageFx(exact.id, "done", { label: "页面已就绪" });
-            return { ok: true, action: "goto", reused_tab: true, reused_exact: true, tab: { id: exact.id, url: exact.url, title: exact.title, pendingUrl: exact.pendingUrl || "", group_id: exact.groupId } };
+            const _exOut = { ok: true, action: "goto", reused_tab: true, reused_exact: true, url_matches_target: true, url: exact.url, tab_id: exact.id, tab: { id: exact.id, url: exact.url, title: exact.title, pendingUrl: exact.pendingUrl || "", group_id: exact.groupId } };
+            return a.shot ? await _stepShot(exact.id, _exOut) : _exOut;
           }
           if (a.reuse === true && wantHost) {
             let targetTab = winTabs.find((x) => gids.has(x.groupId) && hostOfUrl(x.url) === wantHost)
@@ -1918,21 +2443,21 @@ async function _browserOp(op, a) {
               const tidR = targetTab.id;
               delete _frameMap[tidR];
               await followTab(tidR, "复用标签页跳转");
-              const tCurR = await chrome.tabs.update(tidR, { url: a.url, active: _mayBringToFront("ai") });
+              let fromUrlR = String(targetTab.url || "");
+              const tCurR = await chrome.tabs.update(tidR, { url: a.url, active: a.active !== false && _mayBringToFront("ai") });
               if (tCurR && Number.isInteger(tCurR.groupId) && tCurR.groupId >= 0) {
                 try { await chrome.tabGroups.update(tCurR.groupId, { collapsed: false }); } catch (_) {}
               }
+              await sleep(200);
               const wcR = await waitComplete(tidR, a.timeout_ms || 8000);
-              const t2R = await chrome.tabs.get(tidR);
               const _stOpen3 = await settle(tidR, { quiet_ms: 80 }, 500);
               await followTab(tidR, "页面已就绪");
-              const _uOkR = !a.url || (_normUrlNoHash(String(t2R.url || "")) === _normUrlNoHash(String(a.url)));
-              if (!_uOkR || (!wcR && !(_stOpen3 && _stOpen3.ok))) {
-                return { ok: false, error: "page_load_timeout", code: "page_load_timeout", timeout_scope: "navigation", retryable: true, action: "goto", wait_timed_out: true, url_matches_target: _uOkR, tab: { id: t2R.id, url: t2R.url, title: t2R.title, pendingUrl: t2R.pendingUrl || "" }, message: '页面跳转指令已下发，但目标页面尚未完成跳转/就绪（当前 URL 仍是旧页或加载超时）。请先 browser_wait(ms=1200, network_idle=false) 等 1.2 秒，再 browser_snapshot 确认 URL 是否已变为目标地址，再决定点击或重新打开；不要直接连点。' };
-              }
               await pageFx(tidR, "start", { label: "已打开页面", thinking: true });
               await pageFx(tidR, "done", { label: "页面已就绪" });
-              return { ok: true, action: "goto", reused_tab: true, wait_timed_out: wcR ? undefined : true, tab: { id: t2R.id, url: t2R.url, title: t2R.title, pendingUrl: t2R.pendingUrl || "", group_id: t2R.groupId } };
+              const outR = await _openGotoResult(tidR, "goto", fromUrlR, a.url, wcR, _stOpen3, { reused_tab: true });
+              if (outR.ok && outR.tab) outR.tab.group_id = tCurR.groupId;
+              if (outR.ok && a.shot) return await _stepShot(tidR, outR);
+              return outR;
             }
           }
         } catch (_) {}
@@ -1956,22 +2481,76 @@ async function _browserOp(op, a) {
         tabsInGroup = all.filter((x) => x.id === t.id || (Number.isInteger(gid) && x.groupId === gid)).length;
         if (a.active === false && Number.isInteger(gid) && gid >= 0 && tabsInGroup > 8) { await chrome.tabGroups.update(gid, { collapsed: true }); collapsed = true; }
       } catch (_) {}
+      await sleep(200);
       const wcN = await waitComplete(t.id, a.timeout_ms || 8000);
-      const t2 = await chrome.tabs.get(t.id);
       const _stOpen4 = await settle(t.id, { quiet_ms: 80 }, 500);   // DOM 可交互且无新节点变动即报就绪，慢图片/统计像素不再拖满超时
       if (a.active !== false) await followTab(t.id, "页面已就绪");
-      const _uOkN = !a.url || (_normUrlNoHash(String(t2.url || "")) === _normUrlNoHash(String(a.url)));
-      if (!_uOkN || (!wcN && !(_stOpen4 && _stOpen4.ok))) {
-        return { ok: false, error: "page_load_timeout", code: "page_load_timeout", timeout_scope: "navigation", retryable: true, wait_timed_out: true, url_matches_target: _uOkN, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "" }, message: '新标签页已创建但目标页面尚未加载完成。请先 browser_wait(ms=1200, network_idle=false) 等 1.2 秒，再 browser_snapshot 确认页面内容后再操作。' };
-      }
       await pageFx(t.id, "start", { label: "已打开页面", thinking: true });
       await pageFx(t.id, "done", { label: "页面已就绪" });
-      return { ok: true, wait_timed_out: wcN ? undefined : true, tab: { id: t2.id, url: t2.url, title: t2.title, pendingUrl: t2.pendingUrl || "", group_id: gid }, tabs_in_group: tabsInGroup, group_collapsed: collapsed || undefined };
+      const outN = await _openGotoResult(t.id, "goto", "about:blank", a.url, wcN, _stOpen4, { tabs_in_group: tabsInGroup, group_collapsed: collapsed || undefined });
+      if (outN.tab) outN.tab.group_id = gid;
+      if (outN.ok && a.shot) return await _stepShot(t.id, outN);
+      return outN;
     }
     case "tabs": {
       const ts = await chrome.tabs.query({ currentWindow: true });
       const gids = await aiGroupIds();
       return { ok: true, tabs: ts.map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.active, ai_opened: gids.has(t.groupId) })) };
+    }
+    case "read_text": {   // 0.45.0 长文正文直读：不受 snapshot 6000 字上限约束，支持 selector 与 offset 分页
+      const tabId = a.tab_id || await activeTabId();
+      await assertWebTab(tabId);
+      await followTab(tabId, "读取正文");
+      await pageFx(tabId, "scan", { label: "正在精读全文并提取证据" });
+      const maxC = Math.max(1000, Math.min(Number(a.max_chars) || 30000, 40000));
+      const off = Math.max(0, Number(a.offset) || 0);
+      const sel = String(a.selector || "").slice(0, 300);
+      let r;
+      try {
+        r = await _observe(inject(tabId, "ISOLATED", function (sel2, maxC2, off2) {
+          try {
+            const clean = (root) => {
+              if (!root) return "";
+              const clone = root.cloneNode(true);
+              clone.querySelectorAll("script,style,noscript,svg,template,canvas").forEach((n) => n.remove());
+              const parts = [];
+              clone.querySelectorAll("p,div,section,article,h1,h2,h3,h4,h5,h6,li,tr,br,blockquote,pre").forEach((n) => {
+                const t = (n.innerText || "").trim();
+                if (t) parts.push(t);
+              });
+              const joined = (parts.length ? parts.join("\n") : (clone.innerText || ""));
+              return joined.replace(/[ \t\u00a0]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+            };
+            let root = null;
+            if (sel2) {
+              try { root = document.querySelector(sel2); } catch (_) { return { ok: false, error: "bad_selector", selector: sel2 }; }
+              if (!root) return { ok: false, error: "selector_not_found", selector: sel2, url: location.href };
+            }
+            if (!root) root = document.querySelector("article, main, [role='main']");
+            let text = clean(root);
+            let scope = root ? "main/article" : "body";
+            if (text.length < 200) {
+              const btxt = clean(document.body);
+              if (btxt.length > text.length) { text = btxt; scope = "body"; }
+            }
+            const total = text.length;
+            const slice = text.slice(off2, off2 + maxC2);
+            const outLinks = [];
+            document.querySelectorAll("a[href]").forEach((el) => {
+              if (outLinks.length >= 40) return;
+              const h = el.href || "";
+              const t = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ");
+              if (/^https?:\/\//i.test(h) && t) outLinks.push({ text: t.slice(0, 80), url: h.slice(0, 300) });
+            });
+            return { ok: true, url: location.href, title: document.title || "", scope: scope, total_chars: total, offset: off2, returned_chars: slice.length, has_more: off2 + slice.length < total, text: slice, links: outLinks };
+          } catch (e) {
+            return { ok: false, error: "read_text_failed", message: String((e && e.message) || e) };
+          }
+        }, [sel, maxC, off]));
+      } finally {
+        await pageFx(tabId, "done", { label: "已提取全文", sessionActive: fxActive, sessionLabel: fxActiveLabel });
+      }
+      return r;
     }
     case "snapshot": {
       const tabId = a.tab_id || await activeTabId();
@@ -2057,6 +2636,9 @@ async function _browserOp(op, a) {
       if (!loc || !loc.ok) return await _notFound(tabId, a, loc);
       const off = fm ? await frameOffset(tabId, fm.frameId) : null;
       const lbl = hasCoord ? ("坐标 (" + Math.round(cx) + "," + Math.round(cy) + ")") : (loc.target.text || loc.target.tag);
+      let _preTabsClick = [], _fromUrlClick = "";
+      try { _preTabsClick = (await chrome.tabs.query({ currentWindow: true })).map((x) => x.id); } catch (_) {}
+      try { _fromUrlClick = String(((await chrome.tabs.get(tabId)) || {}).url || ""); } catch (_) {}
       await pageFx(tabId, "start", { label: "已锁定操作目标" });
       await pageFx(tabId, "target", Object.assign({ label: (dbl ? "双击：" : "点击：") + lbl }, offsetTarget(loc.target, off)));
       await settle(tabId, { quiet_ms: 50 }, 150);
@@ -2122,7 +2704,36 @@ async function _browserOp(op, a) {
       if (r && r.needs_human) await pageFx(tabId, "done", { label: "需手动完成验证" });
       else if (r && r.blocked) await pageFx(tabId, "done", { label: _blockedFxLabel(r) });
       else await pageFx(tabId, r && r.ok ? "done" : "error", { label: r && r.ok ? (dbl ? "已双击" : "已点击") : "点击未完成" });
-      if (a.shot && r && r.ok) r = await _stepShot(tabId, r);
+      // 0.44.0：点击触发 target=_blank / window.open 新开标签时，自动切到新标签并在新页面上做后续读取/截图，绝不留在旧列表页空转
+      try {
+        if (r && r.ok) {
+          const afterTabs = await chrome.tabs.query({ currentWindow: true });
+          const added = afterTabs.filter((x) => _preTabsClick.indexOf(x.id) < 0);
+          let landTab = null;
+          if (added.length) {
+            const nId = added[0].id;
+            try {
+              await chrome.tabs.update(nId, { active: true });
+              await followTab(nId, "跟随新打开的标签页");
+              await settle(nId, { quiet_ms: 80 }, 500);
+            } catch (_) {}
+            landTab = await chrome.tabs.get(nId).catch(() => null);
+            r.opened_new_tab = true;
+            r.new_tab_id = nId;
+            r.message = ((r.message || "") + " 点击后打开了新标签页并已自动切换过去（tab_id=" + nId + "），后续操作直接针对这个新标签页即可。").trim();
+          } else {
+            landTab = await chrome.tabs.get(tabId).catch(() => null);
+          }
+          if (landTab) {
+            r.tab_id = landTab.id;
+            if (landTab.url) r.url = landTab.url;
+            if (landTab.title) r.tab_title = landTab.title;
+            if (_fromUrlClick && _normUrlNoHash(landTab.url) !== _normUrlNoHash(_fromUrlClick)) r.navigated_to = landTab.url;
+          }
+        }
+      } catch (_) {}
+      if (r && r.tab_id == null) r.tab_id = tabId;
+      if (a.shot && r && r.ok) r = await _stepShot(r.tab_id || tabId, r);
       return r;
     }
     case "key": {
@@ -2245,6 +2856,130 @@ async function _browserOp(op, a) {
       if (a.shot && r && r.ok) r = await _stepShot(tabId, r);
       return r;
     }
+    case "login_state": {
+      // 0.46.0 单站登录态探测：只读，不抢前台焦点；默认后台临时开标签测完即关
+      const u = String(a.url || "").trim();
+      if (!u && !a.tab_id) return { ok: false, error: "url_or_tab_id_required", message: "请传 url（域名或网址）或 tab_id 指定要检查登录态的网站。" };
+      if (u && !_normalizeSiteUrl(u)) return { ok: false, error: "bad_url", message: "url 不是合法的 http(s) 网址：" + u.slice(0, 120) };
+      const stRes = await _checkOneSiteLogin(u, {
+        tab_id: a.tab_id || null,
+        open_tab: a.open_tab !== false,
+        keep_open: !!a.keep_open,
+        active: !!a.active,
+        navigate: !!a.navigate,
+        timeout_ms: Number(a.timeout_ms) || 8000
+      });
+      return _attachLoginPolicyHint(stRes);
+    }
+    case "login_sites": {
+      // 0.46.0 批量摸清登录态：汇总「指定 urls + 账号库域名 + 当前打开的网站」，去重后 3 路并发检测；未打开的站开后台临时标签测完即关
+      const seen = new Map();   // hostLower -> candidate string
+      const pushCand = (raw, forceKey) => {
+        const full = _normalizeSiteUrl(raw);
+        if (!full) return;
+        const key = String(forceKey || hostOfUrl(full) || full).toLowerCase();
+        if (!seen.has(key)) seen.set(key, full);
+      };
+      if (Array.isArray(a.urls)) for (const u of a.urls.slice(0, 40)) pushCand(u);
+      let savedMeta = [];
+      if (a.include_saved !== false) {
+        try {
+          savedMeta = await listAccountsMeta([], false);
+          for (const m of savedMeta || []) {
+            const dom = Array.isArray(m.domains) && m.domains[0] ? m.domains[0] : "";
+            if (dom) pushCand(dom);
+          }
+        } catch (_) {}
+      }
+      let openTabOrigins = [];
+      if (a.include_open_tabs !== false) {
+        try {
+          const ots = await chrome.tabs.query({});
+          for (const t of ots || []) {
+            const u = String((t && t.url) || "");
+            if (!/^https?:\/\//i.test(u)) continue;
+            try {
+              const uo = new URL(u);
+              const ori = uo.origin + "/";
+              openTabOrigins.push(ori);
+              // 若已有相同主站前缀键（如 www.anthropic.com 与 anthropic.com），不重复推
+            } catch (_) {}
+          }
+          // 先用 host 去重（含去掉 www. 的别名合并）
+          const byBare = new Set(Array.from(seen.keys()).map((h) => h.replace(/^www\./, "")));
+          for (const ori of openTabOrigins) {
+            const h = hostOfUrl(ori).toLowerCase();
+            if (byBare.has(h.replace(/^www\./, ""))) continue;
+            byBare.add(h.replace(/^www\./, ""));
+            pushCand(ori);
+          }
+        } catch (_) {}
+      }
+      const candidates = Array.from(seen.values()).slice(0, Math.max(1, Math.min(Number(a.max_sites) || 24, 40)));
+      const maxTemp = Math.max(0, Math.min(Number(a.max_temp) || 10, 12));
+      const wantOpenTemp = a.open_temp !== false;
+      // 预先统计当前已打开的站点，给未打开的站点分配临时探测名额
+      const openHosts = new Set();
+      try {
+        for (const t of (await chrome.tabs.query({})) || []) {
+          const u = String((t && t.url) || "");
+          if (/^https?:\/\//i.test(u)) openHosts.add(hostOfUrl(u).toLowerCase().replace(/^www\./, ""));
+        }
+      } catch (_) {}
+      const siteObjs = [];
+      const q = [];
+      let tempBudget = maxTemp;
+      for (const u of candidates) {
+        const h = hostOfUrl(u).toLowerCase().replace(/^www\./, "");
+        let allocTemp = false;
+        if (openHosts.has(h)) {
+          allocTemp = false;   // 已有打开标签直接复用
+        } else if (wantOpenTemp && tempBudget > 0) {
+          tempBudget--;
+          allocTemp = true;
+        } else {
+          allocTemp = false;
+        }
+        q.push({ input: u, open_tab: allocTemp, hasOpen: openHosts.has(h) });
+      }
+      let qi = 0;
+      const workers = [];
+      const workerCount = Math.min(3, Math.max(1, q.length));
+      for (let w = 0; w < workerCount; w++) {
+        workers.push((async () => {
+          while (qi < q.length) {
+            const item = q[qi++];
+            const r = await _checkOneSiteLogin(item.input, {
+              open_tab: item.open_tab,
+              keep_open: false,
+              active: false,
+              timeout_ms: 8000
+            });
+            siteObjs.push(_attachLoginPolicyHint(r));
+          }
+        })());
+      }
+      await Promise.all(workers);
+      const summary = { total: siteObjs.length, logged_in: 0, logged_out: 0, unknown: 0, with_saved_account: 0, not_open_unchecked: 0 };
+      for (const s of siteObjs) {
+        if (s.logged_in === true) summary.logged_in++;
+        else if (s.logged_in === false) summary.logged_out++;
+        else summary.unknown++;
+        if (s.has_saved_account) summary.with_saved_account++;
+        if (s.checked === false) summary.not_open_unchecked++;
+      }
+      siteObjs.sort((x, y) => {
+        const rank = (s) => (s.logged_in === false ? 0 : (s.logged_in === true ? 2 : 1));
+        return rank(x) - rank(y);
+      });
+      return {
+        ok: true,
+        checked_at: new Date().toISOString(),
+        summary,
+        sites: siteObjs,
+        note_for_model: "共摸清 " + summary.total + " 个网站：已登录 " + summary.logged_in + " 个、未登录 " + summary.logged_out + " 个、待确认 " + summary.unknown + " 个（其中 " + summary.not_open_unchecked + " 个未打开且未做临时探测）。已登录的直接复用；未登录的先判断不登录能否达成目的，若必须登录才能完成任务，优先用 browser_login(url=站点, account_id=...) 自动登录（can_auto_login=true 表示本机存有账号且已开启自动登录），无账号/扫码验证码走人工交接。所有临时检测标签已自动关闭，未打扰前台。"
+      };
+    }
     case "save_accounts": {
       // 0.19.1 批量保存本机站点账号（密码仅存 chrome.storage.local，返回值严禁包含明文密码）
       const list = Array.isArray(a.accounts) ? a.accounts.slice(0, 20) : [];
@@ -2285,14 +3020,44 @@ async function _browserOp(op, a) {
     }
     case "login": {
       // 0.17.0 自动登录：从本机 chrome.storage.local 匹配站点账号（或使用运营显式传入的账密），兼容跨域 iframe；遇验证码立即停手交人工
-      const tabId = a.tab_id || await activeTabId();
+      // 0.46.0 支持传入 a.url：先打开/切换到目标网站（前台展示，方便人工扫码/验证），再执行匹配账号自动登录
+      let tabId = a.tab_id ? Number(a.tab_id) : null;
+      const loginTargetUrl = a.url ? _normalizeSiteUrl(a.url) : "";
+      if (a.url && !loginTargetUrl) {
+        return { ok: false, error: "bad_url", message: "browser_login 的 url 不是合法的 http(s) 网址：" + String(a.url).slice(0, 120) };
+      }
+      if (loginTargetUrl) {
+        if (!tabId) {
+          const ots = await _findOpenTabsForSite(loginTargetUrl);
+          if (ots.length) tabId = ots[0].id;
+        }
+        if (tabId) {
+          try {
+            await chrome.tabs.get(tabId);
+            await chrome.tabs.update(tabId, { url: loginTargetUrl, active: true });
+            await waitComplete(tabId, 10000);
+            await sleep(300);
+            await settle(tabId, {}, 1200);
+          } catch (_) { tabId = null; }
+        }
+        if (!tabId) {
+          const c = await chrome.tabs.create({ url: loginTargetUrl, active: true });
+          tabId = c && c.id;
+          if (tabId) {
+            await waitComplete(tabId, 10000);
+            await sleep(300);
+            await settle(tabId, {}, 1200);
+          }
+        }
+      }
+      if (!tabId) tabId = await activeTabId();
       const t = await assertWebTab(tabId);
       await followTab(tabId, "自动登录");
       const urls = await getAllFrameUrls(tabId, t.url);
       const store = await getAccountStore();
       if (store.allowPasswordAutoFill === false && a.allow_password !== true) {
         await pageFx(tabId, "done", { label: "密码自动填写已关闭" });
-        return { ok: false, blocked: true, reason: "password_field", note: "已在账号设置中关闭自动填写密码，请开启开关或手动输入" };
+        return { ok: false, blocked: true, reason: "password_field", tab_id: tabId, url: String(t.url || ""), needs_human: "login", note: "已在账号设置中关闭自动填写密码，请开启开关或手动输入" };
       }
       let acct = null, savedId = "";
       if (a.username && a.password) {
@@ -2309,8 +3074,11 @@ async function _browserOp(op, a) {
         return {
           ok: false,
           error: "no_saved_account",
+          tab_id: tabId,
+          url: String(t.url || ""),
+          needs_human: "login",
           available_accounts: avail,
-          message: "未找到该站点已保存的账号，请在侧栏右上「账号」里添加，或在对话中提供账号密码并让我记住。"
+          message: "该网站未登录且本机账号库未找到该站点已保存的账号。请判断不登录能否完成你的目的：若不能，请在当前页面手动登录/扫码（或在侧栏「账号」里添加该站账号密码后让我自动登录），完成后点继续。"
         };
       }
       await pageFx(tabId, "start", { label: "正在自动登录：" + acct.label });
@@ -2336,11 +3104,30 @@ async function _browserOp(op, a) {
       }
       if (!fill || fill.no_password_input) {
         if (!/login|signin|passport/i.test(String(t.url || ""))) {
-          await pageFx(tabId, "done", { label: "页面已处于登录态" });
-          return { ok: true, already_logged_in: true, url: t.url, title: t.title, note: "当前页面没有密码框，可能已登录，请直接 browser_snapshot 读取数据。" };
+          let already = true, probeNote = "当前页面没有密码框，可能已登录，请直接 browser_snapshot 读取数据。";
+          try {
+            const pz = await _probeTabLoginState(tabId);
+            if (pz && pz.logged_in === false && pz.confidence !== "low") {
+              already = false;
+              probeNote = "当前页没有可见密码框，但探测发现：" + (pz.reason || "未登录") + "（可能是弹窗折叠或登录入口按钮）";
+            }
+          } catch (_) {}
+          await pageFx(tabId, "done", { label: already ? "页面已处于登录态" : "未找到可见密码框" });
+          if (already) {
+            return { ok: true, logged_in: true, already_logged_in: true, tab_id: tabId, url: t.url, title: t.title, note: probeNote };
+          }
+          return { ok: false, logged_in: false, error: "login_button_needed", tab_id: tabId, url: t.url, title: t.title, message: probeNote + " 请先点击页面上的登录按钮展开登录表单后再调 browser_login。" };
         }
+        let qrNow = false;
+        try { const pq = await _probeTabLoginState(tabId); qrNow = !!(pq && pq.signals && pq.signals.qr_login) || !!(pq && pq.needs_qr); } catch (_) {}
         await pageFx(tabId, "done", { label: "未找到密码输入框" });
-        return { ok: false, error: "no_password_input", url: t.url, title: t.title, message: "当前登录页未找到密码输入框（可能处于扫码登录页，请先切换到账号密码登录或直接扫码）。" };
+        return {
+          ok: false, logged_in: false, error: "no_password_input", needs_human: "login", needs_qr: qrNow, tab_id: tabId,
+          url: t.url, title: t.title,
+          message: qrNow
+            ? "该网站未登录且当前为扫码登录页（未显示密码框）。请先在当前页面扫码完成登录；完成后点继续，我会先确认登录态再继续执行任务。"
+            : "当前登录页未找到可见密码输入框（可能处于扫码登录页、一键登录 tab 或账密 tab 未切换）。如页面有「密码登录/账号登录」标签请先切过去，或直接手动登录；完成后点继续。"
+        };
       }
       const waitMs = Math.max(1000, Math.min(Number(a.wait_ms) || 4000, 12000));
       const deadline = Date.now() + waitMs;
@@ -2358,6 +3145,7 @@ async function _browserOp(op, a) {
             ok: false,
             logged_in: false,
             needs_human: "verification",
+            tab_id: tabId,
             account_label: acct.label,
             username: acct.username,
             url: curUrl,
@@ -2375,6 +3163,7 @@ async function _browserOp(op, a) {
           return {
             ok: true,
             logged_in: true,
+            tab_id: tabId,
             saved: !!savedId,
             account_label: acct.label,
             username: acct.username,
@@ -2388,7 +3177,9 @@ async function _browserOp(op, a) {
       return {
         ok: false,
         logged_in: false,
+        needs_human: "login",
         still_on_login: true,
+        tab_id: tabId,
         page_error: errHint,
         account_label: acct.label,
         username: acct.username,
@@ -2505,7 +3296,7 @@ async function _browserOp(op, a) {
       }
     }
     case "sentinel_notify": {
-      const title = String(a.title || "ReplayPilot 哨兵").slice(0, 60);
+      const title = String(a.title || "BrowserPilot 哨兵").slice(0, 60);
       try {
         await chrome.action.setBadgeBackgroundColor({ color: "#dc2626" });
         await chrome.action.setBadgeText({ text: "警" });
@@ -2583,6 +3374,7 @@ async function _browserOp(op, a) {
       await assertWebTab(tabId);
       await followTab(tabId, "读取页面数据");
       await pageFx(tabId, "start", { label: "正在读取页面数据", thinking: true });
+      // 0.39.2：eval 注入预算 33s（含 pageEval 自身 30s 异步上限），不再用 4.5s 全局默认把长等待脚本误判为注入超时
       const r = await _act(inject(tabId, "MAIN", pageEval, [String(a.js || a.code || "")], { timeoutMs: 33000, noBadMark: true }));
       await pageFx(tabId, r && r.ok ? "done" : "error", { label: r && r.ok ? "页面数据已读取" : "读取未完成" });
       return r;
@@ -2642,7 +3434,7 @@ async function _browserOp(op, a) {
       const tabId = a.tab_id || await activeTabId();
       const t = await assertWebTab(tabId);
       await followTab(tabId, "结构化抽取数据");
-      await pageFx(tabId, "start", { label: "正在结构化抽取页面数据", thinking: true });
+      await pageFx(tabId, "scan", { label: "正在扫描提取结构化数据" });
       const r = await _observe(inject(tabId, "ISOLATED", pageFn("extract"), [a || {}]));
       let net = [];
       let apiData = [];
@@ -3206,42 +3998,52 @@ async function runJob(job) {
     return { ok: false, error: "cancelled", cancelled: true, client_id: String(job.client_id || "") || await clientId(), ms: Date.now() - t0 };
   }
   // v0.32.1 客户端硬超时兜底：即使单个 browserOp 内部 Promise 挂死，relayLoop 也绝不永久阻塞后续任务
-  const _req = Object.assign({}, (job && job.request) || {}, { _job_id: String((job && job.id) || (job && job.request && job.request._job_id) || '') });
+  const _cancelBox = { cancelled: false };
+  const _req = Object.assign({}, (job && job.request) || {}, { _job_id: String((job && job.id) || (job && job.request && job.request._job_id) || ''), _cancel_box: _cancelBox });
   const _isBatchJob = job.kind === "browser" && (_req.op === "do" || _req.op === "batch");
-  const _nSteps = Array.isArray(_req.steps) ? _req.steps.length : 1;
+  const _nSteps = (_req && Array.isArray(_req.steps)) ? _req.steps.length : 1;
   const _opB = String(_req.op || "");
   // v0.34.1 runJob 预算与 _run_relay 服务端 cap 严格对齐（扩展预算恒小于服务端 cap 至少 4~6s，且大于各动作自身内部超时预算）
   const budgetMs = (function () {
+    if (job.kind === "sycm") return 45000;
     if (job.kind !== "browser") return 30000;
-    if (_isBatchJob) return Math.min(44000, Math.max(18000, _nSteps * 5000));
+    if (_isBatchJob) return Math.min(88000, Math.max(20000, _nSteps * 7000 + 8000));   // 0.46.2：与服务端批 cap（max(30,min(96,n*8+14))*1000）对齐且恒小 6s 以上
     if (_opB === "open") return Math.min(23000, Math.max(15000, (Number(_req.timeout_ms) || 12000) + 5000));
     if (_opB === "wait") { const _wIn = Math.min(15000, Math.max(0, Number(_req.ms || _req.timeout_ms || 2000) || 2000)); return Math.max(12000, _wIn + 6000); }
-    if (_opB === "eval") return 36000;
+    if (_opB === "login_sites") return 95000;   // 0.46.0 批量登录态摸底（最多 10 个临时后台标签、3 路并发；服务端 cap 112s）
+    if (_opB === "login") return 38000;         // 0.46.0 自动登录（含先导航到目标 url 的耗时；服务端 cap 48s）
+    if (_opB === "login_state") return 26000;   // 单站登录态探测（服务端 cap 34s）
+    if (_opB === "eval") return 36000;   // 0.39.2：与 eval 内部 30s / 注入 33s 对齐（服务端 eval cap 40s，留 4s 余量）
     if (_opB === "im_list") return 38000;
     if (_opB === "im_send") return 28000;   // v0.36.0：im_list 虚拟列表最多 80 页滚动 + 稳定等待，服务端 invoke 等待 35s
     if (_opB.indexOf("im_") === 0) return 20000;
     return 16000;
   })();
   // v0.33.0：取消竞速——任务执行期间每 150ms 看一眼取消集合，命中即以 cancelled 结束（不打断已发生的 DOM 副作用，只是不再等结果）；_cancelDone 保证竞速结束后轮询循环退出，不泄漏
-  let _cancelHit = false, _cancelDone = false;
-  const cancelWatch = (async () => { while (!_cancelDone) { await sleep(150); if (_cancelDone) break; if (_jobCancelledTake(job.id)) { _cancelHit = true; return await _cancelResultFor(_req, t0); } } })();
+  let _cancelHit = false, _cancelDone = false, _hardTimer = null;
+  const cancelWatch = (async () => { while (!_cancelDone) { await sleep(150); if (_cancelDone) break; if (_jobCancelledTake(job.id)) { _cancelHit = true; _cancelBox.cancelled = true; return await _cancelResultFor(_req, t0); } } })();
   try {
       const opP = (async () => {
+        if (job.kind === "sycm") return (typeof runSycmJob === "function") ? await runSycmJob(job.request) : { ok: false, error: "bridge_disabled" };
         if (job.kind === "browser") {
           // v0.35.0 F8：写操作第二道闸——中心下发的幂等哈希命中且已执行过 → 直接回放首次结果，不再执行（I2）
           const gate = await _idemCheck(job.request);
           if (gate) return gate;
-          const r = await browserOp(job.request.op, _opB === "im_send" ? _req : job.request);
+          const r = await browserOp(job.request.op, (_opB === "im_send" || _isBatchJob) ? _req : job.request);
           await _idemRecord(job.request, r);
           return r;
         }
         return { ok: false, error: "unknown job kind: " + job.kind };
       })();
-      const res = await Promise.race([opP, cancelWatch, new Promise((res) => setTimeout(() => res({ ok: false, error: "job_hard_timeout", code: "job_hard_timeout", timeout_scope: "job", timeout_ms: budgetMs, retryable: false }), budgetMs))]);
+      if (_isBatchJob) _req._batch_budget_ms = Math.max(12000, budgetMs - 3500);
+      const res = await Promise.race([opP, cancelWatch, new Promise((res) => { _hardTimer = setTimeout(() => { _cancelBox.cancelled = true; res({ ok: false, error: "job_hard_timeout", code: "job_hard_timeout", timeout_scope: "job", timeout_ms: budgetMs, retryable: false }); }, budgetMs); })]);
+      if (_hardTimer) { clearTimeout(_hardTimer); _hardTimer = null; }
       _cancelDone = true;
       out = res;
       if (_cancelHit) out = await _cancelResultFor(_req, t0);
   } catch (e) {
+    if (_hardTimer) { clearTimeout(_hardTimer); _hardTimer = null; }
+    _cancelBox.cancelled = true;
     const ec = String((e && e.code) || "");
     out = { ok: false, error: (e && e.message) || String(e), code: ec, retryable: false };
     if (ec === "job_exec_timeout") out.timeout_scope = "job";
@@ -3253,8 +4055,8 @@ async function runJob(job) {
   }
   if (!out || typeof out !== "object") out = { ok: false, error: "empty_job_result" };
   try {
-    const _btj = Number(_req.tab_id || 0);
-    const _opBj = String(_req.op || ""); if (_btj && _opBj !== "wait" && out && out.ok === false && (out.error === "job_hard_timeout" || out.code === "job_exec_timeout")) _markTabBad(_btj, 12000);
+    const _btj = Number(((job && job.request) || {}).tab_id || 0);
+    const _opBj = String(((job && job.request) || {}).op || ""); if (_btj && _opBj !== "wait" && !_isBatchJob && out && out.ok === false && (out.error === "job_hard_timeout" || out.code === "job_exec_timeout")) _markTabBad(_btj, 12000);
   } catch (_) {}
   out.ms = Date.now() - t0;
   out.client_id = String(job.client_id || "") || await clientId();
@@ -3572,6 +4374,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await focusTabNow(tid, true);
         return { ok: true, tabId: tid };
       }
+      case "openResearchStage": {
+        const targetUrl = String(msg.url || "").trim();
+        if (!/^https?:\/\//i.test(targetUrl)) return { ok: false, error: "bad_url" };
+        const focus = msg.focus !== false;
+        const reuseOnly = !!msg.reuseOnly;
+        let tabId = 0;
+        try {
+          const allTabs = await chrome.tabs.query({});
+          const hit = allTabs.find((t) => t && String(t.url || "").includes("/api/ext/research/stage"));
+          if (!hit && reuseOnly) return { ok: false, skipped: "closed" };
+          if (hit && hit.id) {
+            tabId = hit.id;
+            if (String(hit.url || "") === targetUrl) {
+              await chrome.tabs.update(tabId, { active: focus });
+            } else {
+              await chrome.tabs.update(tabId, { url: targetUrl, active: focus });
+            }
+          } else {
+            const created = await chrome.tabs.create({ url: targetUrl, active: focus });
+            tabId = (created && created.id) || 0;
+          }
+          if (focus && tabId) { try { await focusTabNow(tabId, true); } catch (_) {} }
+        } catch (e) {
+          return { ok: false, error: String((e && e.message) || e) };
+        }
+        return { ok: true, tabId, url: targetUrl };
+      }
       case "fxStop": {
         _panicUntil = Date.now() + 60000;
         fxActive = false; fxActiveTabId = 0;
@@ -3705,6 +4534,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch (_) {}
         return { ok: true };
       }
+      case "sycmJob": return (typeof runSycmJob === "function") ? await runSycmJob(msg.request) : { ok: false, error: "bridge_disabled" };
       case "panic": {
         _panicUntil = msg.on ? Date.now() + (Number(msg.ms) || 60000) : 0;
         if (msg.on) { fxActive = false; fxActiveTabId = 0; fxIdleSet(true, "已停止 · 待命中").catch(() => {}); }
@@ -3731,6 +4561,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, allowPasswordAutoFill: allow };
       }
       case "accountsTestLogin": return await browserOp("login", { tab_id: msg.tabId, account_id: msg.accountId });
+      case "loginOverview": return await browserOp("login_sites", {
+        urls: Array.isArray(msg.urls) ? msg.urls.slice(0, 30) : [],
+        include_open_tabs: msg.includeOpenTabs !== false,
+        include_saved: true,
+        open_temp: msg.openTemp !== false,
+        max_sites: Math.max(1, Math.min(Number(msg.maxSites) || 20, 40))
+      });
+      case "loginSiteAuto": return await browserOp("login", {
+        url: String(msg.url || ""),
+        account_id: String(msg.accountId || ""),
+        submit: msg.submit !== false,
+        wait_ms: 4500
+      });
+      case "loginSiteState": return await browserOp("login_state", {
+        url: String(msg.url || ""),
+        tab_id: msg.tabId || null,
+        open_tab: msg.openTab !== false,
+        keep_open: !!msg.keepOpen
+      });
       case "openOptions": chrome.runtime.openOptionsPage(); return { ok: true };
       case "updateCheck": return await updateCheck(true);
       case "updateApply": return await updateApply();
@@ -3978,8 +4827,11 @@ chrome.runtime.onInstalled.addListener(async () => {
   chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
   chrome.alarms.create("updateCheck", { periodInMinutes: 360 });
   startRelayLoop(); updateCheck();
+  fxSweepStaleIfIdle().catch(() => {});
 });
-chrome.runtime.onStartup.addListener(() => { ensureOffscreen().catch(() => {}); startRelayLoop(); updateCheck(); });
+chrome.runtime.onStartup.addListener(() => { ensureOffscreen().catch(() => {}); startRelayLoop(); updateCheck(); fxSweepStaleIfIdle().catch(() => {}); });
+// 0.39.8：扩展重新启用（不触发 onInstalled/onStartup）后 SW 第一次唤醒时补一次清扫
+setTimeout(() => { fxSweepStaleIfIdle().catch(() => {}); }, 1000);
 // 启动自检：若上次 updateApply 写入的版本比当前 runtime 还新，说明 reload 没生效（或写的目录≠加载目录），提示手动重载
 (async () => {
   ensureOffscreen().catch(() => {});
@@ -4093,7 +4945,7 @@ async function updateApply() {
   updBusy = true;
   await updSet({ busy: true, error: "" });
   try {
-    const r = /^https?:\/\//i.test(String(st.latest.url || "")) ? await (async () => { const res = await fetch(st.latest.url, { headers: { Accept: "application/zip" } }); const buf = await res.arrayBuffer(); return { ok: res.ok, status: res.status, buf }; })() : await dashFetch(st.latest.url, { raw: true });
+    const r = await dashFetch(st.latest.url, { raw: true });
     const buf = r && r.buf;
     if (!r.ok || !buf) throw new Error(r.error || ("下载失败 HTTP " + r.status));
     const digest = await crypto.subtle.digest("SHA-256", buf);
@@ -4166,7 +5018,7 @@ async function idbSet(k, v) { try { const db = await idbOpen(); const tx = db.tr
 async function idbOpen() {
   if (!idbOpen.db) {
     idbOpen.db = await new Promise((res, rej) => {
-      const q = indexedDB.open("browserpilot-updater", 1);
+      const q = indexedDB.open("yh-ops-updater", 1);
       q.onupgradeneeded = () => q.result.createObjectStore("kv");
       q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
     });

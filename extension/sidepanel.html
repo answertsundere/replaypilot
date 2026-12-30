@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>ReplayPilot</title>
+<title>BrowserPilot</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="sidepanel.css">
 </head>
@@ -14,36 +14,48 @@
         <path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="currentColor"/>
       </svg>
     </span>
-    <span class="name" id="brand-name">ReplayPilot</span>
+    <span class="name" id="brand-name">BrowserPilot</span>
     <button type="button" class="model-pill" id="model-pill" title="连接状态与当前模型">
       <span class="dot" id="dot"></span>
       <span class="model" id="model">连接中…</span>
     </button>
   </div>
   <div class="acts">
-    <button class="icon" id="btn-theme" title="切换外观主题" aria-label="切换外观主题" aria-expanded="false">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="4"/>
-        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-      </svg>
+    <button class="icon" id="btn-new" title="新对话" aria-label="新对话">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
     </button>
     <button class="icon" id="btn-history" title="历史会话" aria-label="历史会话">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
     </button>
-    <button class="icon" id="btn-flows" title="快捷工作流与录制" aria-label="快捷工作流">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+    <button class="icon" id="btn-more" title="更多工具与设置" aria-label="更多工具与设置" aria-haspopup="menu" aria-expanded="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
     </button>
-    <button class="icon" id="btn-new" title="新对话" aria-label="新对话">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </div>
+  <div class="more-menu" id="more-menu" role="menu" aria-label="更多工具" hidden>
+    <button class="mm-item" id="btn-genome" type="button" role="menuitem">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 15c6.667-6 13.333 0 20-6M9 22c1.798-1.998 2.518-3.995 2.807-5.993M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/></svg>
+      <span>策略基因进化 (RSI)</span>
     </button>
-    <button class="icon" id="btn-accounts" title="站点账号保险箱" aria-label="站点账号管理">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.8 12.2 21 2M17 6l3 3M14 9l2.5 2.5"/></svg>
+    <button class="mm-item" id="btn-flows" type="button" role="menuitem">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span>快捷工作流与录制</span>
     </button>
-    <button class="icon" id="btn-trace" title="最近轨迹" aria-label="最近轨迹">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+    <button class="mm-item" id="btn-accounts" type="button" role="menuitem">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.8 12.2 21 2M17 6l3 3M14 9l2.5 2.5"/></svg>
+      <span>站点账号与登录态</span>
     </button>
-    <button class="icon" id="btn-opt" title="设置" aria-label="设置">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <button class="mm-item" id="btn-trace" type="button" role="menuitem">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span>最近执行轨迹</span>
+    </button>
+    <button class="mm-item" id="btn-theme" type="button" role="menuitem" aria-expanded="false">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      <span>外观主题与明暗</span>
+    </button>
+    <div class="mm-sep"></div>
+    <button class="mm-item" id="btn-opt" type="button" role="menuitem">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>高级设置</span>
     </button>
   </div>
   <div class="theme-pop" id="theme-pop" role="menu" aria-label="外观与主题" hidden>
@@ -115,6 +127,12 @@
   </div>
 </div>
 
+<div class="active-run-bar" id="active-run-bar" hidden>
+  <span class="arb-dot" aria-hidden="true"></span>
+  <span class="arb-txt" id="active-run-txt">后台任务正在运行</span>
+  <button type="button" class="arb-btn" id="active-run-attach">回到现场</button>
+  <button type="button" class="arb-x" id="active-run-dismiss" aria-label="忽略">×</button>
+</div>
 <main id="msgs"></main>
 
 <div class="ledger-wrap" id="ledger-wrap" hidden>
@@ -138,6 +156,11 @@
   </div>
 </div>
 
+<!-- 0.41.0：任务计划坞固定在侧栏底部（输入框上方），不随消息滚动 -->
+<div class="plan-dock" id="plan-dock" hidden></div>
+<!-- 0.42.0：本轮任务状态条（正在执行 / 已完成 / 未完成 / 已停止 / 等待验证） -->
+<div class="turn-status" id="turn-status" hidden></div>
+
 <footer class="composer">
   <div class="composer-island">
     <div class="composer-ctx">
@@ -156,7 +179,9 @@
         <button type="button" id="region-clear" title="移除圈选" aria-label="移除圈选">×</button>
       </span>
     </div>
-    <textarea id="in" rows="1" placeholder="让 ReplayPilot 帮你在当前网页完成任务…"></textarea>
+    <div class="attach-strip" id="attach-strip" hidden></div>
+    <input type="file" id="img-file-input" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+    <textarea id="in" rows="1" placeholder="问我任何运营数据问题…"></textarea>
     <div class="composer-bar">
       <div class="cbar-l">
         <div class="mode-anchor">
@@ -170,30 +195,64 @@
             <button id="mode-browser" class="mode" data-mode="browser" type="button" role="menuitem"><span class="m-ico" aria-hidden="true"></span><span class="m-txt"><span class="m-name">操作浏览器</span><span class="m-sub">自动浏览、点击与抽表</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
             <button id="mode-image" class="mode" data-mode="image" type="button" role="menuitem"><span class="m-ico" aria-hidden="true"></span><span class="m-txt"><span class="m-name">AI 生图</span><span class="m-sub">生成场景与主图</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
             <button id="mode-jst" class="mode" data-mode="jst" type="button" role="menuitem"><span class="m-ico" aria-hidden="true"></span><span class="m-txt"><span class="m-name">业务查询</span><span class="m-sub">只读订单与库存</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
+            <button id="mode-research" class="mode" data-mode="research" type="button" role="menuitem" hidden><span class="m-ico" aria-hidden="true"></span><span class="m-txt"><span class="m-name">深度调研</span><span class="m-sub">研究树 · 红队自反 · RSI</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
             <div id="mode-desc" class="mode-desc">直接输入问题开始。</div>
           </div>
         </div>
-        <button class="chip-btn" id="btn-region" type="button" title="圈选网页区域提问" aria-label="圈选网页区域提问">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9h6v6H9z"/></svg>
-          <span>圈选</span>
+        <div class="research-anchor">
+          <div class="research-pill-grp">
+            <button class="chip-btn research-toggle" id="btn-research-toggle" type="button" data-on="0" aria-pressed="false" title="一键开关深度调研（普通问题保持关闭；开启后启用四阶段硬收敛 + 实读验真 + 红队复审 + RSI）">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>
+              <span id="research-toggle-lbl">深度调研</span>
+            </button>
+            <button class="research-cfg-btn" id="btn-research-cfg" type="button" hidden aria-haspopup="dialog" aria-expanded="false" title="调整调研预算与信源范围">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div id="research-bar" class="research-bar research-pop" role="dialog" aria-label="深度调研参数" hidden>
+            <div class="rp-title">🔬 深度调研设置</div>
+            <label class="rp-row"><span>投入时长</span>
+              <select id="research-budget" title="投入时长预算">
+                <option value="15">15 分钟 · 标准深度</option>
+                <option value="30" selected>30 分钟 · 深度攻坚</option>
+                <option value="60">60 分钟 · 专题长跑</option>
+                <option value="120">2 小时 · 行业全景</option>
+                <option value="240">4 小时 · 深度透传</option>
+                <option value="480">收敛到底 · 最长 8 小时</option>
+              </select>
+            </label>
+            <label class="rp-row"><span>信源范围</span>
+              <select id="research-scope" title="信源范围">
+                <option value="public" selected>全网 + 已登录社区</option>
+                <option value="enterprise">含公司内部库</option>
+              </select>
+            </label>
+            <div class="rb-hint">四阶段递进 · 实读验真 · 红队复审 · RSI</div>
+          </div>
+        </div>
+        <button class="chip-btn ico-only" id="btn-upload-img" type="button" title="上传图片（支持多图 / Ctrl+V 粘贴 / 拖拽）" aria-label="上传图片">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
         </button>
+        <button class="chip-btn ico-only" id="btn-region" type="button" title="圈选网页区域提问" aria-label="圈选网页区域提问">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9h6v6H9z"/></svg>
+        </button>
+      </div>
+      <div class="cbar-r">
         <div class="safety-anchor">
-          <button type="button" class="safety-trigger" id="safety-trigger" data-safety="auto" aria-haspopup="menu" aria-expanded="false" title="安全护栏模式">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span id="safety-label">全自动</span>
+          <button type="button" class="safety-trigger ico-only" id="safety-trigger" data-safety="auto" aria-haspopup="menu" aria-expanded="false" title="安全模式：全自动托管">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span id="safety-label" hidden>全自动</span>
           </button>
-          <div class="safety-menu" id="safety-menu" role="menu" aria-label="安全护栏模式" hidden>
+          <div class="safety-menu right" id="safety-menu" role="menu" aria-label="安全护栏模式" hidden>
             <button type="button" class="safety-opt active" data-safety-val="auto" role="menuitem"><span class="m-txt"><span class="m-name">全自动托管</span><span class="m-sub">直接执行（敏感页仍自动拦截）</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
             <button type="button" class="safety-opt" data-safety-val="confirm" role="menuitem"><span class="m-txt"><span class="m-name">敏感操作确认</span><span class="m-sub">点击/输入/按键/登录前先问你</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
             <button type="button" class="safety-opt" data-safety-val="readonly" role="menuitem"><span class="m-txt"><span class="m-name">只读研究</span><span class="m-sub">仅允许打开、阅读、截图与抽表</span></span><span class="m-chk" aria-hidden="true">✓</span></button>
           </div>
         </div>
-        <button class="chip-btn follow-btn" id="btn-follow" type="button" data-on="1" aria-pressed="true" aria-label="视角跟随" title="视角跟随：开启后自动切到 AI 正在操作的标签页；点击暂停跟随">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <button class="chip-btn follow-btn ico-only" id="btn-follow" type="button" data-on="1" aria-pressed="true" aria-label="视角跟随" title="视角跟随：开启">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
-      </div>
-      <div class="cbar-r">
-        <span class="status" id="status" role="status" aria-live="polite"></span>
+        <span class="status" id="status" role="status" aria-live="polite" hidden></span>
         <button id="btn-send" class="send" type="button" data-act="send" disabled aria-label="发送" title="发送（Enter）">
           <svg class="ico-send" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
           <svg class="ico-stop" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
@@ -210,6 +269,9 @@
 
 <script src="runtime_config.js"></script>
 <script src="profile.js"></script>
+<script src="sp_store.js"></script>
+<script src="sp_markdown.js"></script>
+<script src="sp_storage.js"></script>
 <script src="sidepanel.js"></script>
 </body>
 </html>

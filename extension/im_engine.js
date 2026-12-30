@@ -1024,7 +1024,7 @@
         return okT;
       }
 
-      // 5a) 人工复制模式（「复制草稿→粘贴到目标 IM 客户端」页面）：绝不把复制按钮当成发送按钮并谎报未发送/超时
+      // 5a) 人工复制模式（qn-hub 这类「复制草稿→去千牛粘贴」页面）：绝不把复制按钮当成发送按钮并谎报未发送/超时
       const btnSelFirst = sendBtnSel ? qs(doc2, sendBtnSel) : null;
       const btnTxtFirst = btnSelFirst ? String(btnSelFirst.innerText || btnSelFirst.textContent || "").trim() : "";
       const manualCopyMode = String(inputCfg.sendMode || "").toLowerCase() === "manual_copy" || inputCfg.copyOnly === true

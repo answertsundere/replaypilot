@@ -44,6 +44,24 @@
 
 ## 📸 界面实拍
 
+### 深度调研引擎与实时认知作战台（`v0.55.0`）
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/14-cognitive-instrument-dark.png" alt="深度调研实时作战台 — 黑曜石深色主题" width="100%"></td>
+    <td width="50%"><img src="docs/screenshots/15-cognitive-instrument-light.png" alt="深度调研实时作战台 — 社论浅色主题" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>实时认知作战台（黑曜石深色）</b>：活体 MCTS 径向拓扑沙盘、红队攻防地震仪与时空回溯轴</td>
+    <td align="center"><b>社论浅色主题</b>：一键切换明暗外观，按 <code>V</code> 切换沙盘 / 混合 / 列表视图</td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/screenshots/16-editorial-report-v3.png" alt="三阶段总编级深度调研报告 v3" width="92%"></p>
+<p align="center"><b>三阶段总编级报告 v3</b>：支持独立 <code>editor_model</code> 主笔模型、Markdown 零兜底救援、左侧目录、直线 SVG 图表与引用溯源浮窗</p>
+
+### 侧边栏、技能库与安全护栏
+
 <table>
   <tr>
     <td width="33.33%"><img src="docs/screenshots/09-skill-library.png" alt="确定性技能库：0 Token 回放" width="100%"></td>
@@ -89,7 +107,7 @@
 
 ### 方式 A：Windows 免装 Python 一键包（推荐给运营和非开发同学）
 
-1. 打开 [**最新版本发布页（Latest）**](https://github.com/answertsundere/replaypilot/releases/latest)（认准绿色 **Latest** 标签，当前为 `v0.39.5`），下载其中的 **`browserpilot-full-<版本号>.zip`**（例如 `browserpilot-full-0.39.5.zip`），解压到普通目录（比如 `D:\replaypilot`）。
+1. 打开 [**最新版本发布页（Latest）**](https://github.com/answertsundere/replaypilot/releases/latest)（认准绿色 **Latest** 标签，当前为 `v0.55.0`），下载其中的 **`browserpilot-extension-<版本号>.zip`**（例如 `browserpilot-extension-0.55.0.zip`），配合下方「方式 B」纯 Python 标准库后端（`python server/standalone.py`）即可开箱使用。
 2. 双击 **`start.bat`**：它会启动内置的 `browserpilot-server-windows-x64.exe`（监听 `http://127.0.0.1:18765`）并自动打开本地管理后台 Hub。
 3. 打开 Chrome：
    - 地址栏输入 `chrome://extensions`，打开右上角 **开发者模式**。

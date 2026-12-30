@@ -1369,7 +1369,7 @@ def handle_post(handler, p, body):
                 cres = compile_from_trace(conv_cid, title=title, host=str(body.get("host") or ""), author=str(body.get("author") or "flow_card"))
                 if cres.get("ok"):
                     sk = cres["skill"]
-                    if sk.get("keywords") is not None and body.get("keywords"):
+                    if body.get("keywords"):
                         sk = patch_skill(sk["id"], {"keywords": body.get("keywords")}) or sk
                     return api._send_json(handler, {"ok": True, "skill": sk})
             if len(norm) < 2:

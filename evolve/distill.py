@@ -5,10 +5,10 @@
   python evolve/distill.py                       # 蒸馏今天
   python evolve/distill.py --days 7              # 最近 7 天
   python evolve/distill.py --day 2026-12-19      # 指定一天
-  python evolve/distill.py --trace-dir logs/trace --out-dir evolve
-  python evolve/distill.py --set-main example.com=.iframe-wrap .container   # 人工确认后写入该站 main 选择器
+  python evolve/distill.py --trace-dir ./logs/replaypilot-trace --out-dir ./evolve
+  python evolve/distill.py --set-main app.example.com=.iframe-wrap .container   # 人工确认后写入该站 main 选择器
   python evolve/distill.py --set-main www.baidu.com                              # 0.16.0 不带 css：直接采用轨迹里记录的第一个候选（insights 里列出的 main_candidates）
-  python evolve/distill.py --set-tip example.com="先关掉新手引导弹层再点"     # 人工补一条本站经验
+  python evolve/distill.py --set-tip app.example.com="先关掉新手引导弹层再点"     # 人工补一条本站经验
 
 产物（--out-dir，默认 <项目根>/evolve）：
   insights-<day>.md / insights-<first>..<last>.md   给人看的日报：轮次/步骤/失败/按工具/按站/top 错误/建议

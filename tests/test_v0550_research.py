@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""ReplayPilot v0.55.0 verification tests: Deep Research, Live Cognitive Instrument,
+Editorial Report v3, independent editor_model routing, zero-fallback Markdown rescue,
+browser-first defaults, and SQLite RunManager."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRV = os.path.join(ROOT, "server")
+if SRV not in sys.path:
+    sys.path.insert(0, SRV)
+
+import ext_api
+import research_editorial
+import research_engine
+import research_templates
+import run_manager
+
+
+def test_editor_model_routing():
+    orig_m, orig_ed, orig_r = ext_api.CFG.get("model"), ext_api.CFG.get("editor_model"), dict(ext_api.CFG.get("model_routes") or {})
+    orig_mode = getattr(ext_api._TL, "mode", "")
+    try:
+        ext_api.CFG["model"] = "main-test"
+        ext_api.CFG["editor_model"] = ""
+        ext_api.CFG["model_routes"] = {}
+        ext_api._TL.mode = "editor"
+        assert ext_api._route_model(False) == "main-test"
+        ext_api.CFG["editor_model"] = "editor-pro"
+        assert ext_api._route_model(False) == "editor-pro"
+        ext_api.CFG["model_routes"] = {"editor": "route-editor"}
+        assert ext_api._route_model(False) == "route-editor"
+    finally:
+        ext_api.CFG["model"] = orig_m
+        ext_api.CFG["editor_model"] = orig_ed
+        ext_api.CFG["model_routes"] = orig_r
+        ext_api._TL.mode = orig_mode
+    assert callable(ext_api._editor_llm_call)
+    print("PASS test_editor_model_routing")
+
+
+def test_zero_fallback_markdown_rescue():
+    brain = {
+        "goal": "Browser Agent Architecture Benchmark",
+        "directions": [
+            {"id": "D1", "title": "Native CDP Input Fidelity", "status": "deep_dive", "depth": 1, "uct_score": 2.9},
+            {"id": "D2", "title": "Deterministic Skill Replay", "status": "deep_dive", "depth": 1, "uct_score": 2.6},
+        ],
+        "hypotheses": [
+            {"id": "H1", "direction_id": "D1", "status": "supported", "confidence": 80, "statement": "CDP input lowers challenge rates."},
+        ],
+        "evidence": [
+            {"id": "E1", "direction_id": "D1", "tier": "T1", "claim": "Same-IP ablation shows 3.1x fewer challenges for CDP input."},
+            {"id": "E2", "direction_id": "D2", "tier": "T1", "claim": "Compiled skills run in 4.2s with 0 LLM tokens."},
+        ],
+    }
+
+    def _mock_llm(msgs, tools=False):
+        if "纯 Markdown" in msgs[0]["content"]:
+            return {
+                "message": {
+                    "content": (
+                        "# Native Input and Compiled Skills Cut Cost and Risk\n"
+                        "> Combining trusted browser input with deterministic replay transforms agent economics [E1].\n\n"
+                        "## Why Same-IP Input Fidelity Matters\n"
+                        "Controlled benchmarks holding IP reputation constant confirm that synthetic click events trigger 3.1x more challenge banners than native CDP sequences [E1].\n\n"
+                        "## Zero-Token Deterministic Replay\n"
+                        "Once a workflow succeeds, compiling its trace into a selector skill cuts runtime to 4.2 seconds with zero recurring LLM token calls [E2].\n"
+                    )
+                }
+            }
+        return {"message": {"content": "invalid json {{"}}
+
+    chapters = research_editorial.synthesize_report_chapters(brain, brief={"headline": "Benchmark"}, llm_call_fn=_mock_llm)
+    assert len(chapters) == 2
+    assert sum(1 for c in chapters if not c.get("_llm")) == 0
+    for ch in chapters:
+        assert ch["subsections"] and ch["subsections"][0]["paragraphs"]
+    print("PASS test_zero_fallback_markdown_rescue")
+
+
+def test_genome_browser_first_union():
+    with tempfile.TemporaryDirectory() as tmp:
+        gp = os.path.join(tmp, "research_genome.json")
+        with open(gp, "w", encoding="utf-8") as fh:
+            json.dump({
+                "version": 5,
+                "triage_weights": {"info_gain": 0.4, "relevance": 0.3, "novelty": 0.1, "verifiability": 0.2},
+                "browser_first_hosts": ["custom.example"],
+            }, fh)
+        g = research_engine.load_genome(tmp)
+        hosts = set(g["browser_first_hosts"])
+        assert g["version"] == 5
+        assert "custom.example" in hosts
+        for h in ("reddit.com", "www.reddit.com", "v2ex.com", "www.v2ex.com", "x.com", "reuters.com", "www.reuters.com", "sec.gov", "www.sec.gov"):
+            assert h in hosts, f"missing {h}"
+    print("PASS test_genome_browser_first_union")
+
+
+def test_stage_and_line_cap():
+    html = research_templates.render_live_stage_html("demo-cid", "run_demo")
+    assert "live cognitive instrument" in html.lower()
+    assert "btn-theme" in html
+    assert "tt-play" in html
+    with open(os.path.join(SRV, "research_engine.py"), encoding="utf-8") as fh:
+        lines = sum(1 for _ in fh)
+    assert lines < 3000, f"research_engine.py too long: {lines}"
+    print("PASS test_stage_and_line_cap")
+
+
+def test_run_manager_isolation():
+    import shutil
+    tmp = tempfile.mkdtemp(prefix="bp_rm_")
+    rm = None
+    try:
+        rm = run_manager.RunManager(os.path.join(tmp, "runs.db"))
+        h1, prev1 = rm.create_run("sess-1", client_id="client-a", goal="Topic A", mode="research", deep_research=True, brain_id="brain-1")
+        assert prev1 is None
+        h1.finish(status="completed")
+        h2, prev2 = rm.create_run("sess-1", client_id="client-a", goal="Topic B", mode="research", deep_research=True, brain_id="brain-2")
+        assert prev2 is None
+        assert h1.run_id != h2.run_id
+        assert h1.brain_id == "brain-1"
+        assert h2.brain_id == "brain-2"
+        h2.finish(status="completed")
+        rows = rm.list_history(session_id="sess-1")
+        assert len(rows) == 2
+        print("PASS test_run_manager_isolation")
+    finally:
+        try:
+            if rm is not None and getattr(rm, "_conn", None) is not None:
+                rm._conn.close()
+        except Exception:
+            pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main():
+    test_editor_model_routing()
+    test_zero_fallback_markdown_rescue()
+    test_genome_browser_first_union()
+    test_stage_and_line_cap()
+    test_run_manager_isolation()
+    print("ALL v0.55.0 RESEARCH TESTS PASS (5/5)")
+
+
+if __name__ == "__main__":
+    main()

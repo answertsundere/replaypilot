@@ -1800,6 +1800,80 @@
       state.lastFrameKeys = new Set(keys);
       return { ok: true, url: String(location.href || "").slice(0, 200), title: document.title, items, total: els.length, diff, query: query || undefined, tier, delta: wantDelta || undefined };
     }
+    if (op === "auth_probe") {
+      // 0.46.0 通用站点登录态只读探测：只读按钮文案、密码框可见性、登录墙提示、头像区域，绝不读取/返回密码值
+      let hasPass = false;
+      try {
+        for (const root of deepRoots()) {
+          const pws = root.querySelectorAll('input[type="password"]');
+          for (const el of pws) { if (vis(el)) { hasPass = true; break; } }
+          if (hasPass) break;
+        }
+      } catch (_) {}
+      const isVis = (el) => { try { return vis(el); } catch (_) { return false; } };
+      const txtOf = (el) => String((el && (el.innerText || el.textContent)) || "").replace(/\s+/g, " ").trim();
+      const href = String(location.href || "");
+      const urlLogin = /login|signin|sign-in|passport|\/auth(\/|$|\?)|account\/login|login\.|passport\.|_____tmd_____|session\/new/i.test(href) && !/logout|signout/i.test(href);
+      const loginBtns = [], logoutBtns = [];
+      const seenL = new Set(), seenO = new Set();
+      const loginExactRe = /^(立即登录|登\s*录|登录\/注册|登陆|登录账号|会员登录|密码登录|扫码登录|Sign in|Log in)$/i;
+      const logoutRe = /(退出登录|安全退出|退出当前账号|退出账号|退出|注销|登出|Sign out|Log out)/i;
+      try {
+        for (const root of deepRoots()) {
+          const nodes = root.querySelectorAll('a, button, [role="button"], input[type="submit"], span, div');
+          for (const el of nodes) {
+            if (!isVis(el)) continue;
+            let t = txtOf(el);
+            if (el.tagName === "INPUT") t = String(el.value || "").trim();
+            if (!t || t.length > 20) continue;
+            let r;
+            try { r = el.getBoundingClientRect(); } catch (_) { continue; }
+            if (!r || r.width <= 0 || r.height <= 0) continue;
+            const tag = String(el.tagName || "").toUpperCase();
+            if (logoutBtns.length < 5) {
+              if (logoutRe.test(t) && (tag === "A" || tag === "BUTTON" || el.getAttribute("role") === "button" || t.length <= 8) && !seenO.has(t)) {
+                seenO.add(t); logoutBtns.push(t);
+                continue;
+              }
+            }
+            if (loginBtns.length < 6) {
+              const isCand = loginExactRe.test(t) || (t.length <= 12 && /^(登录|登陆|立即登录|免费注册|登录\/注册)/.test(t) && (tag === "A" || tag === "BUTTON" || el.getAttribute("role") === "button"));
+              if (isCand && (tag === "A" || tag === "BUTTON" || tag === "INPUT" || el.getAttribute("role") === "button")) {
+                if (r.top < Math.max(520, (window.innerHeight || 800) * 0.75) && !seenL.has(t)) {
+                  seenL.add(t); loginBtns.push(t);
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      let pageTxt = "";
+      try { pageTxt = ((document.body && document.body.innerText) || "").replace(/\s+/g, " ").trim().slice(0, 20000); } catch (_) {}
+      const explicitOut = /(您)?(目前|当前)?(还|尚)?未登录|当前(处于)?未登录状态|登录状态已失效|登录已过期|会话已过期/.test(pageTxt.slice(0, 6000));
+      const wallM = pageTxt.slice(0, 12000).match(/请先登录|登录后查看|登录后即可|登录后解锁|登录后查看更多|登录后继续|请登录后|Sign in to (view|continue|read)|Log in to (view|continue|read)|Please (log|sign) in/i);
+      const qrVis = /扫码登录|请使用.{0,12}扫码|打开.{0,8}扫一扫|扫描二维码登录/.test(pageTxt.slice(0, 4000));
+      let avatarCnt = 0;
+      try {
+        for (const el of document.querySelectorAll('[class*="avatar" i], [class*="user-avatar" i], [class*="header-user" i]')) {
+          if (!isVis(el)) continue;
+          const r = el.getBoundingClientRect();
+          if (r && r.width > 0 && r.width < 200 && r.top < 450) avatarCnt++;
+        }
+      } catch (_) {}
+      return {
+        ok: true,
+        url: href,
+        title: String(document.title || "").slice(0, 120),
+        has_password_input: hasPass,
+        url_looks_login: urlLogin,
+        qr_login: !!qrVis,
+        explicit_logged_out: !!explicitOut,
+        login_wall_phrase: wallM ? wallM[0] : "",
+        login_buttons: loginBtns,
+        logout_buttons: logoutBtns,
+        avatar_count: avatarCnt
+      };
+    }
     if (op === "login_state") {
       // 0.17.0 只读登录态探测：密码框是否存在、是否出现验证码/滑块/二次验证、页面短错误提示
       let hasPass = false, errHint = "";

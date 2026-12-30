@@ -210,7 +210,7 @@
     <nav class="side-nav" aria-label="设置导航">
       <a href="#theme-card" class="active">外观与主题</a>
       <a href="#conn-card">看板与身份</a>
-          <a href="#ai-card">AI 模型与技能</a>
+      <a href="#ai-card">AI 模型</a>
       <a href="#safety-card">安全护栏</a><a href="#exec-card">执行与隐身</a><a href="#flywheel-card">组件飞轮</a><a href="#env-card">环境注册</a>
       <a href="#acct-card">站点账号库</a>
       <a href="#fleet-card">蜂群终端</a>
@@ -255,16 +255,15 @@
     </section>
 
     <section class="card" id="conn-card">
-      <h2>后端服务连接<span class="hint">本地 standalone.py 地址与访问令牌</span></h2>
-      <label for="dash">后端服务地址（standalone.py，默认 http://127.0.0.1:18765）</label>
-      <input type="text" id="dash" placeholder="http://127.0.0.1:18765">
+      <h2>看板连接与身份<span class="hint">内网后端网关与团队署名</span></h2>
+      <label for="dash">看板地址（运营看板 / 插件后端）</label>
+      <input type="text" id="dash" placeholder="http://127.0.0.1:8765">
       <label for="token">访问令牌（看板未开启鉴权时留空）</label>
       <input type="text" id="token" placeholder="留空">
       <label for="operator">操作人名称（选填，用于团队问题回传与共享流程署名）</label>
-      <input type="text" id="operator" placeholder="如：Alex（留空则使用本机标识）">
+      <input type="text" id="operator" placeholder="如：张三 / 运营A（留空则使用本机标识）">
       <div class="row"><button id="save">保存</button><button class="ghost" id="test">测试连接</button><button class="ghost" id="open">打开看板</button><span id="tres" class="msg"></span></div>
     </section>
-
 
     <section class="card" id="ai-card">
       <h2>AI 模型与切换<span class="hint">保存后立即生效，无需重启；侧栏顶部模型胶囊也可一键切换</span></h2>
@@ -297,6 +296,9 @@
       <div class="row" style="gap:12px;flex-wrap:wrap">
         <div style="flex:1;min-width:180px"><label for="ai-model-fast" style="margin-top:4px">高速模型（可选，轻量/收尾任务）</label><input type="text" id="ai-model-fast" placeholder="留空则所有轮次都用主模型"></div>
         <div style="flex:1;min-width:180px"><label for="ai-model-heal" style="margin-top:4px">自愈模型（可选，DOM 重定位）</label><input type="text" id="ai-model-heal" placeholder="留空则自动沿用主模型"></div>
+      </div>
+      <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">
+        <div style="flex:1;min-width:220px"><label for="ai-model-editor" style="margin-top:4px">报告主笔模型（可选，深度调研成稿专用 <code>editor_model</code>）</label><input type="text" id="ai-model-editor" list="ai-models-dl" placeholder="留空则沿用默认主模型"></div>
       </div>
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--text-secondary)">
         <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="ai-think" checked> 开启深度思考（模型不支持 thinking 时服务端自动降级关闭，不会 400）</label>
@@ -356,8 +358,8 @@
       <label for="cdp-idle-sec">CDP 调试器空闲自动释放时间（秒，10–120；避免频繁 attach/detach 闪黄条）</label>
       <input id="cdp-idle-sec" type="number" min="10" max="120" value="25">
     </div>
-    <div class="row" id="exec-site-box" style="display:none">
-      <label><input id="site-extreme-stealth" type="checkbox" style="width:auto;margin-right:6px">强风控站点「极致隐身」（不挂载页面悬浮球与 DOM Hook，仅保留侧栏与后台被动监听）</label>
+    <div class="row" id="exec-sycm-box" style="display:none">
+      <label><input id="sycm-extreme-stealth" type="checkbox" style="width:auto;margin-right:6px">生意参谋页面「极致隐身」（连页面右上悬浮商品球、「加对比组」按钮和排行 DOM Hook 都不挂载，仅保留侧栏与后台被动监听）</label>
     </div>
     <div class="row">
       <button type="button" class="ghost" id="exec-save">保存执行与隐身设置</button>
@@ -375,10 +377,10 @@
     <p class="hint">开启后，本机遇到 UI 卡点（弹层遮挡、点击无变化、输入未生效）会只把<strong>组件结构特征</strong>（标签名、class、角色、selector 片段与卡点类型）上报到中心后端汇总；中心锻造自愈配方并经多台电脑验证通过后下发到本机。连接你自己的后端（上方「看板地址」）即可生效。</p>
     <p class="hint" style="color:var(--text-secondary,#64748b)">隐私红线：永不采集输入框内容（value）、密码、Cookie、完整 HTML 或页面截图；带密码/文件上传控件的组件自动跳过；硬风控冷却站点与强风控隐身域名自动跳过。</p>
     <div class="row">
-      <label><input id="flywheel-enabled" type="checkbox" style="width:auto;margin-right:6px" checked>开启组件飞轮（上报结构特征 + 接收已验证生效配方并在卡点时自动尝试自愈）</label>
+      <label><input id="flywheel-enabled" type="checkbox" style="width:auto;margin-right:6px">开启组件飞轮（上报结构特征 + 接收已验证生效配方并在卡点时自动尝试自愈）</label>
     </div>
     <div class="row">
-      <label><input id="flywheel-auto-probe" type="checkbox" style="width:auto;margin-right:6px" checked>允许本机参与跨电脑验证（只在<strong>本机已经打开</strong>且符合范围的网页上做<strong>零点击/零输入/零改页面</strong>的干跑验证，绝不擅自打开新网页）</label>
+      <label><input id="flywheel-auto-probe" type="checkbox" style="width:auto;margin-right:6px">允许本机参与跨电脑验证（只在<strong>本机已经打开</strong>且符合范围的网页上做<strong>零点击/零输入/零改页面</strong>的干跑验证，绝不擅自打开新网页）</label>
     </div>
     <div class="row">
       <label for="flywheel-node-label">本机备注名（方便在中心「组件飞轮」总控台指定这台电脑挖掘或验证）</label>
@@ -462,11 +464,11 @@
       <div class="acct-grid">
         <div>
           <label for="fleet-profile">终端身份 profileId</label>
-          <input type="text" id="fleet-profile" placeholder="worker-01/profile-a">
+          <input type="text" id="fleet-profile" placeholder="worker-1/shop-01/P7">
         </div>
         <div>
           <label for="fleet-platform">平台</label>
-          <input type="text" id="fleet-platform" placeholder="web">
+          <input type="text" id="fleet-platform" placeholder="taobao">
         </div>
       </div>
       <label for="fleet-account">账号备注（可选）</label>

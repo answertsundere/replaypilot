@@ -44,6 +44,24 @@ Most browser agents look impressive in a demo and get throttled, banned, or stuc
 
 ## 📸 Screenshots
 
+### Deep Research Engine & Live Cognitive Instrument (`v0.55.0`)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/14-cognitive-instrument-dark.png" alt="Live Cognitive Instrument — Obsidian Dark" width="100%"></td>
+    <td width="50%"><img src="docs/screenshots/15-cognitive-instrument-light.png" alt="Live Cognitive Instrument — Editorial Light" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Live Cognitive Instrument (Obsidian Dark)</b> — living MCTS radial topology, Red-Team seismograph &amp; Time-Travel scrubber</td>
+    <td align="center"><b>Editorial Light theme</b> — switch instantly via toolbar toggle or press <code>V</code> for topo/list view</td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/screenshots/16-editorial-report-v3.png" alt="3-Stage Editorial Report v3" width="92%"></p>
+<p align="center"><b>Editorial Report v3</b> — 3-stage synthesis with independent <code>editor_model</code>, zero-fallback Markdown rescue, TOC, straight-line SVG charts &amp; citation popovers</p>
+
+### Side Panel, Skill Library & Safety Guardrails
+
 <table>
   <tr>
     <td width="33.33%"><img src="docs/screenshots/09-skill-library.png" alt="Skill Library — 0-token Trace-to-Skill replay" width="100%"></td>
@@ -89,7 +107,7 @@ You need two pieces: a **tiny local backend** on `127.0.0.1:18765` and the **unp
 
 ### Option A — Windows zero-install bundle (recommended, no Python required)
 
-1. Open the [**Latest release page**](https://github.com/answertsundere/replaypilot/releases/latest) (green **Latest** badge — currently `v0.39.5`) and download **`browserpilot-full-<version>.zip`** (e.g. `browserpilot-full-0.39.5.zip`). Extract it anywhere (e.g. `D:\replaypilot`).
+1. Open the [**Latest release page**](https://github.com/answertsundere/replaypilot/releases/latest) (green **Latest** badge — currently `v0.55.0`) and download **`browserpilot-extension-<version>.zip`** (e.g. `browserpilot-extension-0.55.0.zip`) — or clone the repo to run the pure-Python stdlib backend (`python server/standalone.py`).
 2. Double-click **`start.bat`**. It starts the bundled `browserpilot-server-windows-x64.exe` on `http://127.0.0.1:18765` and opens the local Hub.
 3. Load the extension in Chrome:
    - Open `chrome://extensions` and enable **Developer mode** (top right).

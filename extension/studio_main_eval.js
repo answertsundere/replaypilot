@@ -1,4 +1,4 @@
-/* ReplayPilot Web Studio · MAIN world 外部执行器与录制器（v0.39.0）
+/* 网页工作室 · MAIN world 外部执行器与录制器（v0.39.0）
  * 通过 <script src="chrome-extension://..."> 加载，作为外部脚本可在 MAIN world 执行，
  * 避免 MV3 ISOLATED world 注入内联 <script> 被扩展 CSP script-src 'self' 拦截的问题。
  */

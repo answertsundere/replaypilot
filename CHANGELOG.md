@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to BrowserPilot are documented here.
+All notable changes to BrowserPilot / ReplayPilot are documented here.
+
+## v0.55.0 — Deep Research Engine, Live Cognitive Instrument & Editorial Report v3
+
+- **Deep Research Engine (`server/research_engine.py`, `server/web_tools.py`)**: multi-wave MCTS/UCT direction exploration tree (L1–L3 with pruning rationale), Bayesian hypotheses with decisive Crux, isolated Reviewer #2 adversarial red-team review (`research_red_team`), restricted Python quantitative sandbox (`research_calc`), provenance-verified evidence lock (`T1` requires actual page fetch), overnight 4–8h convergence tier with per-hypothesis red-team cap, and dual-loop RSI genome evolution.
+- **Browser-First Anti-Bot Defaults (`server/research_engine.py`)**: presets `reddit.com`, `www.reddit.com`, `old.reddit.com`, `v2ex.com`, `www.v2ex.com`, `x.com`, `twitter.com`, `reuters.com`, `www.reuters.com`, `sec.gov`, `www.sec.gov`, `axios.com`, `forbes.com` in `DEFAULT_BROWSER_FIRST_HOSTS` and automatically unions them into existing persisted `research_genome.json` files without resetting learned weights.
+- **Live Cognitive Instrument (`server/research_stage.html`, `server/research_templates.py`)**: real-time `/api/ext/research/stage` cockpit featuring Obsidian Dark (`#050507` + optical crosshairs) and Editorial Light theme toggle, living SVG MCTS radial topology (`V` cycles hybrid/topo/list), Red-Team dual-axis seismograph, Time-Travel wave scrubber with playback, `/` Focus Lens tactical steer injection, and default-muted Web Audio micro-synth.
+- **3-Stage Magazine-Grade Editorial Report v3 (`server/research_editorial.py`, `server/research_templates.py`)**: balanced executive brief + `canonical_facts` + mutually exclusive `chapter_plan` (Stage 1), focused 1-chapter-per-call writing with **Plain-Markdown prose rescue** that eliminates single-chapter bullet fallback (Stage 2), and Chief Editor consistency QA (Stage 3). Translates all internal enums/algorithm jargon out of visible prose into plain reader-friendly language.
+- **Independent `editor_model` Configuration (`server/ext_api.py`, `extension/options.html`, `extension/options.js`)**: route report writing independently via `editor_model` (or `BP_MODEL_EDITOR` / `OPENAI_MODEL_EDITOR` / `model_routes["editor"]`), keeping agent tool calling and Reviewer #2 fast and decoupled.
+- **Durable SQLite RunManager (`server/run_manager.py`)**: cleanly separates `Session ≠ Run ≠ Brain`, persists run status/artifacts across restarts, and enables seamless side-panel re-attachment to background research runs.
+- **New promotional screenshots**: added sanitized `14-cognitive-instrument-dark.png`, `15-cognitive-instrument-light.png`, and `16-editorial-report-v3.png`.
 
 ## v0.39.5 — Raw HTML Artifact Rescue, `max_tokens=16384` & Truncation Detection
 

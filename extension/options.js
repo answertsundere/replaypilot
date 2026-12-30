@@ -1,13 +1,13 @@
 "use strict";
 (() => {
   const $ = (s) => document.querySelector(s);
-  const RC = window.__RUNTIME_CFG || { edition: "open", brandName: "ReplayPilot", defaultDash: "http://127.0.0.1:18765", enableFleet: false };
-  const PROFILE = window.__AGENT_PROFILE || { edition: RC.edition || "open", brandName: RC.brandName || "ReplayPilot", defaultDash: RC.defaultDash || "http://127.0.0.1:18765" };
-  const DEF = { dash: PROFILE.defaultDash || RC.defaultDash || "http://127.0.0.1:18765", token: "", clientId: "", operatorName: "", safetyMode: "auto", readonlyDomains: "", inputBackend: "auto", stealthDomainsExtra: "", hardCooldownMin: 20, quotaPerMin: 180, cdpIdleSec: 25, siteExtremeStealth: false, flywheelEnabled: true, flywheelAutoProbe: true, flywheelDomains: "", flywheelNodeLabel: "", envLabel: "", envTags: "", envMode: "" };
+  const RC = window.__RUNTIME_CFG || { edition: "open", brandName: "BrowserPilot", defaultDash: "http://127.0.0.1:8765", enableFleet: false, enableSycm: false };
+  const PROFILE = window.__AGENT_PROFILE || { edition: RC.edition || "open", brandName: RC.brandName || "BrowserPilot", defaultDash: RC.defaultDash || "http://127.0.0.1:8765" };
+  const DEF = { dash: PROFILE.defaultDash || RC.defaultDash || "http://127.0.0.1:8765", token: "", clientId: "", operatorName: "", safetyMode: "auto", readonlyDomains: "", inputBackend: "auto", stealthDomainsExtra: "", hardCooldownMin: 20, quotaPerMin: 180, cdpIdleSec: 25, sycmExtremeStealth: true, flywheelEnabled: false, flywheelAutoProbe: false, flywheelDomains: "", flywheelNodeLabel: "", envLabel: "", envTags: "", envMode: "" };
   const THEME = window.__agentTheme;
 
-  document.title = (PROFILE.brandFull || PROFILE.brandName || "ReplayPilot") + " · 设置";
-  if ($("#opt-brand")) $("#opt-brand").textContent = PROFILE.brandName || "ReplayPilot";
+  document.title = (PROFILE.brandFull || PROFILE.brandName || "BrowserPilot") + " · 设置";
+  if ($("#opt-brand")) $("#opt-brand").textContent = PROFILE.brandName || "BrowserPilot";
   if ($("#dash")) $("#dash").placeholder = DEF.dash;
   const acctPh = PROFILE.accountPlaceholder || RC.accountPlaceholder || { label: "如：管理后台 · 主账号", domains: "app.example.com, login.example.com" };
   if ($("#acct-label")) $("#acct-label").placeholder = acctPh.label || "";
@@ -59,8 +59,8 @@
     const $f = (id) => document.getElementById(id);
     if (!$f("flywheel-save")) return;
     const fwDefaults = {
-      flywheelEnabled: true,
-      flywheelAutoProbe: true,
+      flywheelEnabled: false,
+      flywheelAutoProbe: false,
       flywheelDomains: "", flywheelNodeLabel: "", flywheelNodeId: ""
     };
     function fillStatus(extraText) {
@@ -161,54 +161,10 @@
       $("#hard-cooldown-min").value = s.hardCooldownMin || 20;
       $("#quota-per-min").value = s.quotaPerMin || 180;
       $("#cdp-idle-sec").value = s.cdpIdleSec || 25;
-      $("#site-extreme-stealth").checked = !!s.siteExtremeStealth;
-      if (RC.enableSitePanel) $("#exec-site-box").style.display = "";
+      $("#sycm-extreme-stealth").checked = !!s.sycmExtremeStealth;
+      if (RC.enableSycm) $("#exec-sycm-box").style.display = "";
     }
   });
-
-
-  // ---- v0.31.0 执行引擎与隐身设置（写 chrome.storage.local，SW storage.onChanged 实时生效）
-  if ($("#exec-save")) {
-    const renderCdList = async () => {
-      try {
-        const r = await chrome.runtime.sendMessage({ type: "getCooldowns" });
-        const list = (r && r.cooldowns) || [];
-        const box = $("#exec-cooldowns");
-        box.innerHTML = "";
-        if (!list.length) { box.textContent = "当前没有处于冷却锁定中的站点（运行正常）。"; return; }
-        list.forEach((c) => {
-          const line = document.createElement("div");
-          line.style.cssText = "display:flex;gap:8px;align-items:center;justify-content:space-between;padding:5px 8px;border:1px solid rgba(220,38,38,.25);border-radius:8px;margin-bottom:4px;background:rgba(254,242,242,.5)";
-          const t = document.createElement("span");
-          const leftMin = Math.max(1, Math.ceil((Number(c.cooldown_sec || 0)) / 60));
-          t.textContent = c.host + " · 剩余约 " + leftMin + " 分钟（" + (c.reason || "硬风控") + "）";
-          const b = document.createElement("button");
-          b.type = "button"; b.className = "ghost"; b.style.cssText = "padding:2px 8px;font-size:11px";
-          b.textContent = "解除";
-          b.onclick = async () => { await chrome.runtime.sendMessage({ type: "clearCooldown", host: c.host }); renderCdList(); };
-          line.appendChild(t); line.appendChild(b); box.appendChild(line);
-        });
-      } catch (e) { $("#exec-cooldowns").textContent = "读取冷却状态失败：" + (e && e.message || e); }
-    };
-    $("#exec-save").onclick = () => {
-      const mm = Math.max(5, Math.min(Number($("#hard-cooldown-min").value) || 20, 120));
-      const qp = Math.max(30, Math.min(Number($("#quota-per-min").value) || 180, 600));
-      const ci = Math.max(10, Math.min(Number($("#cdp-idle-sec").value) || 25, 120));
-      const val = {
-        inputBackend: $("#input-backend").value || "auto",
-        stealthDomainsExtra: $("#stealth-domains-extra").value || "",
-        hardCooldownMin: mm, quotaPerMin: qp, cdpIdleSec: ci,
-        siteExtremeStealth: !!$("#site-extreme-stealth").checked
-      };
-      chrome.storage.local.set(val, () => {
-        $("#exec-msg").textContent = "已保存并即时生效";
-        setTimeout(() => { $("#exec-msg").textContent = ""; }, 3000);
-      });
-    };
-    if ($("#exec-refresh-cd")) $("#exec-refresh-cd").onclick = renderCdList;
-    renderCdList();
-  }
-
   // ---- AI 模型与技能配置（v0.37.5 支持预设下拉、即时拉取、真实对话验证、深度思考自动降级）
   async function aiDashJson(path, method, bodyObj, timeoutMs) {
     const r = await chrome.runtime.sendMessage({
@@ -277,6 +233,7 @@
     $("#ai-key").placeholder = cfg.has_api_key ? "已设置 API Key（留空表示不修改）" : "sk-...（本地服务可留空）";
     if ($("#ai-model-fast")) $("#ai-model-fast").value = cfg.model_fast || "";
     if ($("#ai-model-heal")) $("#ai-model-heal").value = cfg.model_heal || "";
+    if ($("#ai-model-editor")) $("#ai-model-editor").value = cfg.editor_model || cfg.model_editor || "";
     if ($("#ai-think")) $("#ai-think").checked = cfg.think !== false;
     if ($("#ai-vision")) $("#ai-vision").checked = cfg.vision_enabled !== false;
     if ($("#ai-skills-enabled")) $("#ai-skills-enabled").checked = cfg.skills_enabled !== false;
@@ -317,6 +274,7 @@
       const body = {
         ai_url: $("#ai-url").value.trim(), ai_protocol: $("#ai-protocol").value, model: $("#ai-model").value.trim(),
         model_fast: ($("#ai-model-fast") || {}).value || "", model_heal: ($("#ai-model-heal") || {}).value || "",
+        editor_model: ($("#ai-model-editor") || {}).value || "",
         think: !!($("#ai-think") || {}).checked, vision_enabled: !!($("#ai-vision") || {}).checked,
         skills_enabled: !!($("#ai-skills-enabled") || {}).checked, skill_auto_heal: !!($("#ai-skill-heal") || {}).checked,
         allow_login_auto: !!($("#ai-auto-login") || {}).checked, persist: true, persist_key: !!($("#ai-persist-key") || {}).checked
@@ -394,9 +352,9 @@
     const st = await chrome.runtime.sendMessage({ type: "dash", path: "/api/ext/status" }); out.dash = st && st.ok ? st.data : { error: st && st.error, status: st && st.status };
     if (RC.diagTabPattern) {
       const tabs = await chrome.tabs.query({ url: [RC.diagTabPattern] });
-      out.diagTabs = tabs.map((t) => ({ id: t.id, url: t.url, status: t.status }));
+      out.sycmTabs = tabs.map((t) => ({ id: t.id, url: t.url, status: t.status }));
       if (RC.diagCookieDomain) {
-        try { const cs = await chrome.cookies.getAll({ domain: RC.diagCookieDomain, name: RC.diagCookieName || "session" }); out.diagCookie = cs.length ? "已检测到" : "未检测到（未登录）"; } catch (e) { out.diagCookie = String(e); }
+        try { const cs = await chrome.cookies.getAll({ domain: RC.diagCookieDomain, name: "_tb_token_" }); out.sycmTokenCookie = cs.length ? "已检测到" : "未检测到（未登录）"; } catch (e) { out.sycmTokenCookie = String(e); }
       }
     }
     try { const sp = await chrome.sidePanel.getOptions({}); out.sidePanelEnabled = !!(sp && sp.enabled); } catch (e) { out.sidePanelEnabled = String(e); }
@@ -521,11 +479,54 @@
   });
   $("#upd-dir").addEventListener("click", async () => {
     try {
-      const h = await window.showDirectoryPicker({ id: "installDir", mode: "readwrite", startIn: "drive" });
-      const db = await new Promise((res, rej) => { const q = indexedDB.open("browserpilot-updater", 1); q.onupgradeneeded = () => q.result.createObjectStore("kv"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+      const h = await window.showDirectoryPicker({ id: "installDir", mode: "readwrite" });
+      const db = await new Promise((res, rej) => { const q = indexedDB.open("yh-ops-updater", 1); q.onupgradeneeded = () => q.result.createObjectStore("kv"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
       await new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(h, "installDir"); t.oncomplete = res; t.onerror = () => rej(t.error); });
       umsg("已记住安装目录：" + (h.name || ""), "ok");
     } catch (e) { if ((e && e.name) !== "AbortError") umsg("选择失败：" + ((e && e.message) || e), "err"); }
   });
   chrome.runtime.sendMessage({ type: "updateStatus" }).then((r) => showUpd(r && r.state));
+
+  // ---- v0.31.0 执行引擎与隐身设置（写 chrome.storage.local，SW storage.onChanged 实时生效）
+  if ($("#exec-save")) {
+    const renderCdList = async () => {
+      try {
+        const r = await chrome.runtime.sendMessage({ type: "getCooldowns" });
+        const list = (r && r.cooldowns) || [];
+        const box = $("#exec-cooldowns");
+        box.innerHTML = "";
+        if (!list.length) { box.textContent = "当前没有处于冷却锁定中的站点（运行正常）。"; return; }
+        list.forEach((c) => {
+          const line = document.createElement("div");
+          line.style.cssText = "display:flex;gap:8px;align-items:center;justify-content:space-between;padding:5px 8px;border:1px solid rgba(220,38,38,.25);border-radius:8px;margin-bottom:4px;background:rgba(254,242,242,.5)";
+          const t = document.createElement("span");
+          const leftMin = Math.max(1, Math.ceil((Number(c.cooldown_sec || 0)) / 60));
+          t.textContent = c.host + " · 剩余约 " + leftMin + " 分钟（" + (c.reason || "硬风控") + "）";
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "ghost"; b.style.cssText = "padding:2px 8px;font-size:11px";
+          b.textContent = "解除";
+          b.onclick = async () => { await chrome.runtime.sendMessage({ type: "clearCooldown", host: c.host }); renderCdList(); };
+          line.appendChild(t); line.appendChild(b); box.appendChild(line);
+        });
+      } catch (e) { $("#exec-cooldowns").textContent = "读取冷却状态失败：" + (e && e.message || e); }
+    };
+    $("#exec-save").onclick = () => {
+      const mm = Math.max(5, Math.min(Number($("#hard-cooldown-min").value) || 20, 120));
+      const qp = Math.max(30, Math.min(Number($("#quota-per-min").value) || 180, 600));
+      const ci = Math.max(10, Math.min(Number($("#cdp-idle-sec").value) || 25, 120));
+      const val = {
+        inputBackend: $("#input-backend").value || "auto",
+        stealthDomainsExtra: $("#stealth-domains-extra").value || "",
+        hardCooldownMin: mm, quotaPerMin: qp, cdpIdleSec: ci,
+        sycmExtremeStealth: !!$("#sycm-extreme-stealth").checked
+      };
+      chrome.storage.local.set(val, () => {
+        $("#exec-msg").textContent = "已保存并即时生效";
+        setTimeout(() => { $("#exec-msg").textContent = ""; }, 3000);
+      });
+    };
+    if ($("#exec-refresh-cd")) $("#exec-refresh-cd").onclick = renderCdList;
+    renderCdList();
+  }
+
 })();

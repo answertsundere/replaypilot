@@ -1,0 +1,1103 @@
+# -*- coding: utf-8 -*-
+"""3-Stage Magazine-Grade Editorial Synthesis Engine for Deep Research (v3).
+
+Stage 1 (`synthesize_executive_brief`):
+  - Balances evidence sampling across ALL active L1 modules.
+  - Locks `canonical_facts` (single source of truth for conflicting numbers & verdicts)
+    and produces a mutually exclusive `chapter_plan` so NO event is repeated 3-6 times
+    and unrelated domains are NEVER mashed into the same chapter.
+
+Stage 2 (`synthesize_report_chapters`):
+  - Writes 1 focused chapter per LLM call with `<= 10` concise T1/T2 evidences (`<= 180` chars)
+    so 35B-class models NEVER hit JSON truncation.
+  - Feeds `canonical_facts` + other chapters' forbidden-repeat boundaries into every call.
+  - Enforces plain Chinese journalism (gloss foreign acronyms on first use, 4-part narrative arc,
+    short 2-4 sentence paragraphs, NO bullet parroting).
+
+Stage 3 (`_run_editor_qa_pass`):
+  - Fast Chief Editor QA pass auditing headline vs body consistency, canonical-fact
+    violations in chapter leads/pull-quotes, truncated fragments, and jargon leaks.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from typing import Any, Callable
+
+
+def _safe_num_val(v: Any) -> float | int | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        if math.isnan(v) or math.isinf(v):
+            return None
+        return int(v) if isinstance(v, int) or (float(v).is_integer() and abs(v) < 1e9) else round(float(v), 3)
+    s = str(v).strip().replace(",", "").replace("¥", "").replace("$", "").replace("%", "")
+    if not s:
+        return None
+    try:
+        n = float(s)
+        if math.isnan(n) or math.isinf(n):
+            return None
+        return int(n) if n.is_integer() and abs(n) < 1e9 else round(n, 3)
+    except Exception:
+        return None
+
+
+def _sanitize_chart_spec(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    kind = str(raw.get("kind") or raw.get("chart_type") or "bar").strip().lower()
+    if kind not in ("line", "bar"):
+        kind = "bar"
+    title = str(raw.get("title") or "").strip()[:100]
+    labels = [str(x)[:28] for x in (raw.get("labels") or []) if x is not None][:24]
+    if not title or len(labels) < 2:
+        return None
+    clean_series = []
+    for s in (raw.get("series") or [])[:4]:
+        if not isinstance(s, dict):
+            continue
+        vals = [_safe_num_val(v) for v in (s.get("values") or [])[:len(labels)]]
+        while len(vals) < len(labels):
+            vals.append(None)
+        if sum(1 for x in vals if x is not None) < 2:
+            continue
+        clean_series.append({
+            "name": str(s.get("name") or f"系列{len(clean_series)+1}")[:32],
+            "values": vals,
+        })
+    if not clean_series:
+        return None
+    return {
+        "kind": kind,
+        "title": title,
+        "subtitle": str(raw.get("subtitle") or "")[:140],
+        "unit": str(raw.get("unit") or "")[:16],
+        "labels": labels,
+        "series": clean_series,
+    }
+
+
+def _strip_think_tags(text: str) -> str:
+    s = str(text or "")
+    s = re.sub(r"<think>.*?</think>", "", s, flags=re.S | re.I)
+    if "<think>" in s.lower():
+        s = re.sub(r"<think>.*$", "", s, flags=re.S | re.I)
+    return s.strip()
+
+
+def _escape_control_chars_in_strings(blob: str) -> str:
+    """Replace raw CR/LF/TAB only inside JSON string literals."""
+    out: list[str] = []
+    in_str = False
+    esc = False
+    for ch in blob:
+        if esc:
+            out.append(ch)
+            esc = False
+            continue
+        if ch == "\\":
+            out.append(ch)
+            if in_str:
+                esc = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            out.append(ch)
+            continue
+        if in_str and ch == "\n":
+            out.append("\\n")
+        elif in_str and ch == "\r":
+            out.append("\\r")
+        elif in_str and ch == "\t":
+            out.append("\\t")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _extract_json_fallback(text: str) -> dict[str, Any] | None:
+    s = _strip_think_tags(text)
+    if not s:
+        return None
+    s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.I)
+    s = re.sub(r"\s*```$", "", s).strip()
+    for cand in (s, _escape_control_chars_in_strings(s)):
+        try:
+            obj = json.loads(cand)
+            if isinstance(obj, dict):
+                return obj
+            if isinstance(obj, list) and len(obj) == 1 and isinstance(obj[0], dict):
+                return obj[0]
+        except Exception:
+            pass
+    i = s.find("{")
+    j = s.rfind("}")
+    if i != -1 and j > i:
+        blob = s[i:j + 1]
+        esc_blob = _escape_control_chars_in_strings(blob)
+        for attempt_txt in (
+            blob,
+            re.sub(r",\s*([}\]])", r"\1", blob),
+            esc_blob,
+            re.sub(r",\s*([}\]])", r"\1", esc_blob),
+        ):
+            try:
+                obj = json.loads(attempt_txt)
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                pass
+    return None
+
+
+def _decode_json_str_fragment(raw: str) -> str:
+    try:
+        return json.loads('"' + raw + '"')
+    except Exception:
+        return raw.replace('\\"', '"').replace("\\n", "\n").replace("\\t", " ").strip()
+
+
+def _extract_json_str_list_after(seg: str, key: str = "paragraphs") -> list[str]:
+    """Scan a JSON string array after `"key": [` respecting quotes & escapes, immune to `[E1]` inside prose."""
+    m = re.search(rf'"{re.escape(key)}"\s*:\s*\[', seg)
+    if not m:
+        return []
+    pos = m.end()
+    n = len(seg)
+    items: list[str] = []
+    while pos < n:
+        while pos < n and seg[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= n or seg[pos] == "]":
+            break
+        if seg[pos] != '"':
+            break
+        pos += 1
+        buf: list[str] = []
+        closed = False
+        while pos < n:
+            ch = seg[pos]
+            if ch == "\\" and pos + 1 < n:
+                buf.append(ch)
+                buf.append(seg[pos + 1])
+                pos += 2
+                continue
+            if ch == '"':
+                closed = True
+                pos += 1
+                break
+            buf.append(ch)
+            pos += 1
+        raw_s = "".join(buf)
+        val = _decode_json_str_fragment(raw_s).strip()
+        if len(val) >= 12 and not val.startswith(("{", "[")):
+            items.append(val[:480])
+        if not closed:
+            break
+    return items
+
+
+def _rescue_chapter_from_prose(raw_text: str, cluster: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Recover a clean, LLM-authored chapter from malformed/truncated JSON or plain Markdown prose."""
+    cleaned = _strip_think_tags(raw_text)
+    cleaned = re.sub(r"^```(?:json|markdown|md)?\s*", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    if len(cleaned) < 80:
+        return None
+
+    default_title = ""
+    default_kicker = "专题解读"
+    if isinstance(cluster, dict):
+        default_kicker = str(cluster.get("kicker") or "专题解读").strip()[:40]
+        default_title = str(cluster.get("title") or "").strip()
+        if not default_title and cluster.get("dirs"):
+            default_title = _trim_to_boundary(
+                "；".join(_strip_module_prefix(str(d.get("title") or d.get("id") or "")) for d in cluster["dirs"][:2]),
+                52,
+            )
+
+    # Case 1: Half-truncated JSON containing readable title/lead/heading/paragraphs values
+    if cleaned.lstrip().startswith("{") and ('"paragraphs"' in cleaned or '"subsections"' in cleaned or '"lead"' in cleaned):
+        m_title = re.search(r'"title"\s*:\s*"((?:\\.|[^"\\]){2,140})"', cleaned)
+        m_kicker = re.search(r'"kicker"\s*:\s*"((?:\\.|[^"\\]){1,40})"', cleaned)
+        m_lead = re.search(r'"lead"\s*:\s*"((?:\\.|[^"\\]){8,520})"', cleaned)
+        m_pq = re.search(r'"pull_quote"\s*:\s*"((?:\\.|[^"\\]){6,300})"', cleaned)
+        title = _decode_json_str_fragment(m_title.group(1)).strip() if m_title else default_title
+        kicker = _decode_json_str_fragment(m_kicker.group(1)).strip() if m_kicker else default_kicker
+        lead = _decode_json_str_fragment(m_lead.group(1)).strip() if m_lead else ""
+        pull_quote = _decode_json_str_fragment(m_pq.group(1)).strip() if m_pq else ""
+
+        subs: list[dict[str, Any]] = []
+        head_matches = list(re.finditer(r'"heading"\s*:\s*"((?:\\.|[^"\\]){2,120})"', cleaned))
+        for idx, hm in enumerate(head_matches[:4]):
+            heading = _decode_json_str_fragment(hm.group(1)).strip()
+            end_pos = head_matches[idx + 1].start() if idx + 1 < len(head_matches) else len(cleaned)
+            seg = cleaned[hm.end():end_pos]
+            paras = _extract_json_str_list_after(seg, "paragraphs")
+            if heading or paras:
+                subs.append({"heading": heading or "核心观察", "paragraphs": paras[:4], "bullets": []})
+        if not subs:
+            paras = _extract_json_str_list_after(cleaned, "paragraphs")
+            if paras:
+                subs.append({"heading": "核心观察", "paragraphs": paras[:4], "bullets": []})
+        total_prose = len(lead) + sum(len(p) for s in subs for p in s["paragraphs"])
+        if subs and total_prose >= 80:
+            return _sanitize_chapter({
+                "kicker": kicker or default_kicker,
+                "title": title or default_title or "专题深度解析",
+                "lead": lead,
+                "subsections": subs,
+                "pull_quote": pull_quote,
+            }, llm_authored=True)
+        return None
+
+    # Case 2: Plain Markdown / structured prose (# Title, > Lead, ## Heading, paragraphs)
+    title = default_title
+    kicker = default_kicker
+    lead_lines: list[str] = []
+    pull_quote = ""
+    subs_md: list[dict[str, Any]] = []
+    cur_sub: dict[str, Any] | None = None
+    cur_para: list[str] = []
+
+    def _flush_para() -> None:
+        nonlocal cur_para, cur_sub
+        if not cur_para:
+            return
+        txt = " ".join(x.strip() for x in cur_para if x.strip()).strip()
+        cur_para = []
+        if not txt or re.fullmatch(r"[\{\}\[\],:;\s]+", txt):
+            return
+        if cur_sub is None:
+            if not lead_lines and len(txt) <= 220 and not subs_md:
+                lead_lines.append(txt)
+                return
+            cur_sub = {"heading": "核心观察", "paragraphs": [], "bullets": []}
+        cur_sub["paragraphs"].extend(_split_paragraphs(txt, max_paras=4))
+
+    for raw_ln in cleaned.splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            _flush_para()
+            continue
+        if ln.startswith("### ") or ln.startswith("## "):
+            _flush_para()
+            if cur_sub and (cur_sub["paragraphs"] or cur_sub["bullets"]):
+                subs_md.append(cur_sub)
+            h_txt = re.sub(r"^#{2,3}\s+", "", ln).strip()
+            h_txt = re.sub(r"^\*\*|\*\*$", "", h_txt).strip()[:80]
+            cur_sub = {"heading": h_txt or "核心观察", "paragraphs": [], "bullets": []}
+            continue
+        if ln.startswith("# "):
+            _flush_para()
+            t_cand = re.sub(r"^#\s+", "", ln).strip()
+            if t_cand:
+                title = t_cand[:100]
+            continue
+        if ln.startswith("> "):
+            _flush_para()
+            q_txt = re.sub(r"^>\s*", "", ln).strip()
+            if q_txt:
+                if not lead_lines and not subs_md and cur_sub is None:
+                    lead_lines.append(q_txt[:380])
+                elif not pull_quote:
+                    pull_quote = q_txt[:240]
+            continue
+        if re.match(r"^[-*•]\s+", ln):
+            _flush_para()
+            b_txt = re.sub(r"^[-*•]\s+", "", ln).strip()
+            if b_txt:
+                if cur_sub is None:
+                    cur_sub = {"heading": "要点梳理", "paragraphs": [], "bullets": []}
+                cur_sub["bullets"].append(b_txt[:280])
+            continue
+        if re.match(r"^金句[:：]\s*", ln):
+            _flush_para()
+            pull_quote = re.sub(r"^金句[:：]\s*", "", ln).strip()[:240]
+            continue
+        cur_para.append(ln)
+    _flush_para()
+    if cur_sub and (cur_sub["paragraphs"] or cur_sub["bullets"]):
+        subs_md.append(cur_sub)
+
+    # Keep bullets only on subsections that have no paragraphs (avoid repetition)
+    for s in subs_md:
+        if s["paragraphs"]:
+            s["bullets"] = []
+        else:
+            s["bullets"] = s["bullets"][:6]
+        s["paragraphs"] = s["paragraphs"][:4]
+
+    lead = " ".join(lead_lines)[:420].strip()
+    total_prose = len(lead) + sum(len(p) for s in subs_md for p in s["paragraphs"]) + sum(len(b) for s in subs_md for b in s["bullets"])
+    if not subs_md and lead and len(lead) >= 80:
+        subs_md = [{"heading": "核心观察", "paragraphs": _split_paragraphs(lead, max_paras=3), "bullets": []}]
+        lead = subs_md[0]["paragraphs"][0][:220]
+    if subs_md and total_prose >= 80:
+        return _sanitize_chapter({
+            "kicker": kicker,
+            "title": title or default_title or "专题深度解析",
+            "lead": lead,
+            "subsections": subs_md[:4],
+            "pull_quote": pull_quote,
+        }, llm_authored=True)
+    return None
+
+
+def _trim_to_boundary(text: str, max_len: int = 180) -> str:
+    """Trim cleanly on sentence/punctuation boundary without cutting words or leaving open brackets."""
+    s = str(text or "").strip()
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len]
+    for sep in ("。", "；", "！", "？", ".", "，", " "):
+        idx = cut.rfind(sep)
+        if idx >= int(max_len * 0.55):
+            out = cut[:idx + (1 if sep in "。！？." else 0)].strip()
+            break
+    else:
+        out = cut.rstrip("（(【[「『—-、，, ")
+    # Balance unclosed Chinese/ASCII parentheses if any
+    for op, cl in (("（", "）"), ("(", ")"), ("【", "】"), ("「", "」")):
+        if out.count(op) > out.count(cl):
+            idx_op = out.rfind(op)
+            if idx_op > 12:
+                out = out[:idx_op].rstrip("、，, ；;—-")
+    return out + ("" if out.endswith(("。", "！", "？", ".")) else "…")
+
+
+def clean_thesis_text(text: Any) -> str:
+    """Remove internal scratchpad markers and trim trailing hard-cut fragments cleanly."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"【[^】]*(?:红队第|本波第|第\s*\d+\s*轮红队|红队修正|终审补强|二次实读坐实)[^】]*】", "", s)
+    s = re.sub(r"[（(][^）)]*(?:红队第\s*\d+\s*轮|本波\s*[A-Za-z0-9/]+\s*闭合|第\s*\d+\s*轮\s*\+\s*本波)[^）)]*[）)]", "", s)
+    s = re.sub(r"——但需[一二三四五六七八九十\d]+重修正[:：]?", "：", s)
+    s = re.sub(r"但需[一二三四五六七八九十\d]+重修正[:：]?", "核心边界如下：", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    # If text looks hard-truncated (long, missing terminal punctuation), trim to last clean sentence
+    if len(s) > 140 and not s.endswith(("。", "！", "？", ".", "!", "?", "）", ")", "」", "』", "%", "…")):
+        last_stop = max(s.rfind("。"), s.rfind("；"), s.rfind("！"), s.rfind("？"))
+        if last_stop >= 80:
+            s = s[:last_stop].strip()
+            if not s.endswith(("。", "！", "？")):
+                s += "。"
+    return s
+
+
+def _strip_module_prefix(title: str) -> str:
+    s = str(title or "").strip()
+    s = re.sub(r"^M\d+(?:-L\d+[a-z]?)?\s*[:：\-]?\s*", "", s, flags=re.I)
+    return s.strip()
+
+
+def _dir_root_map(dirs: list[dict[str, Any]]) -> dict[str, str]:
+    by_id = {str(d.get("id") or ""): d for d in dirs if d.get("id")}
+    cache: dict[str, str] = {}
+
+    def _root(did: str) -> str:
+        if did in cache:
+            return cache[did]
+        seen = set()
+        cur = did
+        while cur and cur in by_id and cur not in seen:
+            seen.add(cur)
+            pid = str(by_id[cur].get("parent_id") or "").strip()
+            if pid and pid in by_id:
+                cur = pid
+            else:
+                break
+        cache[did] = cur or did
+        return cache[did]
+
+    for did in by_id:
+        _root(did)
+    return cache
+
+
+def group_evidence_by_l1(brain: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Return active L1 directions and dict mapping root L1 id -> sorted evidence list."""
+    dirs = brain.get("directions") or []
+    evs = brain.get("evidence") or []
+    rmap = _dir_root_map(dirs)
+    l1_dirs = [
+        d for d in dirs
+        if not str(d.get("parent_id") or "").strip() and int(d.get("depth") or 1) < 2 and d.get("status") != "pruned"
+    ]
+    if not l1_dirs:
+        l1_dirs = [d for d in dirs if d.get("status") != "pruned"]
+    l1_ids = {str(d.get("id") or "") for d in l1_dirs}
+    tier_rank = {"T1": 0, "T2": 1, "T3": 2}
+    grouped: dict[str, list[dict[str, Any]]] = {str(d.get("id") or ""): [] for d in l1_dirs}
+    other: list[dict[str, Any]] = []
+    for e in evs:
+        did = str(e.get("direction_id") or "").strip()
+        root = rmap.get(did, did)
+        if root in l1_ids:
+            grouped[root].append(e)
+        else:
+            other.append(e)
+    for k in grouped:
+        grouped[k].sort(key=lambda x: (tier_rank.get(str(x.get("tier") or "T3"), 2), 0 if x.get("provenance_verified", True) else 1))
+    if other:
+        grouped["_other"] = sorted(other, key=lambda x: tier_rank.get(str(x.get("tier") or "T3"), 2))
+    l1_dirs.sort(key=lambda x: (-len(grouped.get(str(x.get("id") or ""), [])), -float(x.get("uct_score") or 0), str(x.get("id") or "")))
+    return l1_dirs, grouped
+
+
+def _balanced_evidence_sample(brain: dict[str, Any], max_total: int = 42) -> list[dict[str, Any]]:
+    l1_dirs, grouped = group_evidence_by_l1(brain)
+    if not grouped:
+        return (brain.get("evidence") or [])[:max_total]
+    picked: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    keys = [str(d.get("id") or "") for d in l1_dirs if grouped.get(str(d.get("id") or ""))]
+    if grouped.get("_other"):
+        keys.append("_other")
+    if not keys:
+        return (brain.get("evidence") or [])[:max_total]
+    idx = 0
+    while len(picked) < max_total:
+        progressed = False
+        for k in keys:
+            bucket = grouped.get(k) or []
+            if idx < len(bucket):
+                ev = bucket[idx]
+                eid = str(ev.get("id") or "")
+                if eid not in seen_ids:
+                    seen_ids.add(eid)
+                    picked.append(ev)
+                    progressed = True
+                    if len(picked) >= max_total:
+                        break
+        if not progressed:
+            break
+        idx += 1
+    return picked
+
+
+def _split_paragraphs(raw: Any, max_paras: int = 4) -> list[str]:
+    if isinstance(raw, list):
+        out = [str(x).strip()[:480] for x in raw if str(x).strip()]
+        return out[:max_paras]
+    txt = str(raw or "").strip()
+    if not txt:
+        return []
+    parts = [p.strip() for p in re.split(r"\n{2,}", txt) if p.strip()]
+    if len(parts) == 1 and len(parts[0]) > 220:
+        sents = re.split(r"(?<=[。！？])", parts[0])
+        cur = ""
+        chunked: list[str] = []
+        for s in sents:
+            if not s:
+                continue
+            if cur and len(cur) + len(s) > 170:
+                chunked.append(cur.strip())
+                cur = s
+            else:
+                cur += s
+        if cur.strip():
+            chunked.append(cur.strip())
+        if len(chunked) > 1:
+            parts = chunked
+    return [p[:480] for p in parts[:max_paras]]
+
+
+def _fallback_executive_brief(brain: dict[str, Any]) -> dict[str, Any]:
+    goal = str(brain.get("goal") or "深度调研报告").strip()
+    hyps = brain.get("hypotheses") or []
+    evs = brain.get("evidence") or []
+    t1_n = sum(1 for e in evs if e.get("tier") == "T1")
+    sup = [h for h in hyps if h.get("status") == "supported"]
+    cond = [h for h in hyps if h.get("status") == "conditional"]
+    cont = [h for h in hyps if h.get("status") in ("contested", "refuted")]
+    first_line = next((ln.strip().lstrip("# ").strip() for ln in goal.splitlines() if ln.strip()), goal)
+    headline = _trim_to_boundary(first_line, 44)
+
+    paras = [f"本次调研共核实 {len(evs)} 条资料来源（其中一手实证 {t1_n} 条）并检验了 {len(hyps)} 项核心判断。"]
+    if sup:
+        paras.append(f"获得充分支撑的判断：{sup[0].get('id')}（可信度 {int(sup[0].get('confidence') or 0)}%）。")
+    if cond:
+        paras.append(f"共有 {len(cond)} 项判断判定为附条件成立，落地前需逐项核对限定边界与前提条件。")
+    if cont:
+        paras.append(f"另有 {len(cont)} 项判断尚存争议或已被证伪，建议暂勿直接作为决策前提。")
+
+    key_findings = []
+    for h in (sup + cond + cont)[:4]:
+        stmt = clean_thesis_text(h.get("statement") or "")
+        st_lbl = {"supported": "已支撑", "conditional": "附条件成立", "contested": "存在争议", "refuted": "已证伪"}.get(str(h.get("status") or ""), "待核验")
+        key_findings.append({
+            "tag": str(h.get("direction_id") or h.get("id") or "核心发现"),
+            "title": f"{h.get('id')} · {st_lbl}（{int(h.get('confidence') or 0)}%）",
+            "detail": _trim_to_boundary(stmt, 200),
+        })
+
+    steps = []
+    for h in (sup + cond)[:3]:
+        crux = str(h.get("crux") or "").strip()
+        stmt = _trim_to_boundary(clean_thesis_text(h.get("statement") or ""), 85)
+        steps.append(f"围绕 {h.get('id')} 开展实测验证：{crux[:90] if crux else stmt}")
+    if not steps:
+        steps = ["优先复核一手实证来源并补充关键定量压测。"]
+
+    pitfalls = []
+    for h in (cont + cond):
+        for rb in (h.get("risk_boundaries") or [])[:2]:
+            pitfalls.append({
+                "title": f"{h.get('id')} 适用边界预警",
+                "why": _trim_to_boundary(str(rb), 240),
+                "fix": "落地前以实际业务数据做小范围验证后再推广。",
+            })
+            if len(pitfalls) >= 3:
+                break
+        if len(pitfalls) >= 3:
+            break
+
+    return {
+        "headline": headline,
+        "executive_summary": "\n\n".join(paras),
+        "executive_paragraphs": paras,
+        "canonical_facts": [],
+        "chapter_plan": [],
+        "key_findings": key_findings,
+        "recommendation": {
+            "title": "推荐决策与分步验证路径",
+            "summary": "优先依据已获充分支撑的结论推进，同时为附条件成立的判断保留口径与成本核对预案。",
+            "steps": steps,
+        },
+        "decision_matrix": {"title": "", "columns": [], "rows": []},
+        "pitfalls": pitfalls[:4],
+        "charts": [],
+        "chapters": [],
+        "_source": "fallback",
+    }
+
+
+def synthesize_executive_brief(
+    brain: dict[str, Any],
+    genome: dict[str, Any] | None = None,
+    llm_call_fn: Callable[[list[dict[str, Any]], bool], dict[str, Any]] | None = None,
+    extract_json_fn: Callable[[str], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """Stage 1: balanced brief + canonical_facts + exclusive chapter_plan + matrix + charts."""
+    fallback = _fallback_executive_brief(brain)
+    if not callable(llm_call_fn):
+        fallback["chapters"] = _fallback_chapters(brain)
+        brain["executive_brief"] = fallback
+        return fallback
+
+    extract_fn = extract_json_fn or _extract_json_fallback
+    goal = str(brain.get("goal") or "").strip()
+    hyps = brain.get("hypotheses") or []
+    evs = brain.get("evidence") or []
+    calcs = brain.get("calc_logs") or []
+    l1_dirs, grouped = group_evidence_by_l1(brain)
+    picked_evs = _balanced_evidence_sample(brain, max_total=40)
+
+    lines = [f"研究目标：{goal[:1200]}"]
+    lines.append("\n### 活跃一级议题清单（供编排互不重叠的 chapter_plan）")
+    for d in l1_dirs[:14]:
+        did = str(d.get("id") or "")
+        n_ev = len(grouped.get(did) or [])
+        lines.append(f"- {did}（{n_ev}条证据）：{_strip_module_prefix(str(d.get('title') or ''))[:80]}")
+
+    lines.append("\n### 核心判断与最终核验结论")
+    for h in hyps[:12]:
+        rbs = "；".join(str(x)[:140] for x in (h.get("risk_boundaries") or [])[:2])
+        lines.append(
+            f"- [{h.get('id')}|{h.get('direction_id') or '-'}] 状态={h.get('status')} 可信度={int(h.get('confidence') or 0)}% "
+            f"核心判断={clean_thesis_text(h.get('statement') or '')[:260]}"
+            + (f" | 边界={rbs}" if rbs else "")
+        )
+
+    lines.append(f"\n### 跨议题均衡抽样证据（共选 {len(picked_evs)} / {len(evs)} 条）")
+    for e in picked_evs:
+        lines.append(f"- [{e.get('id')}|{e.get('direction_id') or '-'}|{e.get('tier')}] {str(e.get('claim') or '')[:200]}")
+
+    if calcs:
+        lines.append("\n### 定量验算记录（必须同时看 result 和 stdout）")
+        for c in calcs[-6:]:
+            res_txt = ""
+            if c.get("result") is not None:
+                try:
+                    res_txt = json.dumps(c.get("result"), ensure_ascii=False)[:480]
+                except Exception:
+                    res_txt = str(c.get("result"))[:480]
+            out_txt = str(c.get("stdout") or "").strip()[:380]
+            lines.append(
+                f"- {str(c.get('label') or '验算')[:70]}\n"
+                + (f"  result: {res_txt}\n" if res_txt else "")
+                + (f"  stdout: {out_txt}\n" if out_txt else "")
+            )
+
+    sys_msg = (
+        "你是面向企业管理者与非技术读者的顶级商业研究总编。请基于材料输出一份结构严谨、通俗易读、前后完全一致的**总编简报 JSON**。\n"
+        "核心铁律：\n"
+        "1. **大标题必须与导语结论 100% 同向**（绝不能标题写『冲击企业盘』而导语写『企业盘稳固』！）。\n"
+        "2. **canonical_facts（全篇统一事实红线）**：列出 3~6 条唯一采用的口径，明确指出哪些有争议/被证伪的数据禁止在后文当正面铁证引用！\n"
+        "3. **chapter_plan（互不重叠的分章大纲）**：规划 4~5 章。**同一个核心事件只能归入一章讲透，禁止多章反复复读！** 毫无关系的领域（如供应链安全 vs 品牌危机）必须分开独立成章！\n"
+        "4. **全人话写作**：首次出现英文缩写或专业术语时附简洁中文说明（例如：OpenRouter（多模型聚合平台））。禁止出现 UCT、MCTS、T1/T2、红队第N轮、本波次、研究大脑、销项、deep_dive 等内部术语。\n"
+        "5. executive_summary 写 2~3 个干净短段落数组（每段 2~3 句）；charts 最多 3 张，只用真实定量数字；禁止把不相关的假设 H1/H2/H3 串成折线图。\n"
+        "6. 严禁编造任何未出现在证据中的数字、日期或引用 ID！严格只输出一个合法 JSON 对象：\n"
+        '{"headline":"45字内锋利且与正文同向的总结论",'
+        '"executive_summary":["第1段：核心结论","第2段：关键数据与反共识发现","第3段：主要不确定性与行动重点"],'
+        '"canonical_facts":["【口径名】唯一采用事实；禁止把某不可靠数字当正面事实引用"],'
+        '"chapter_plan":[{"kicker":"2-6字板块名","title":"结论型章标题","focus":"本章独占主题边界（其他章勿重复）","dir_ids":["D1","D5"]}],'
+        '"key_findings":[{"tag":"主题标签","title":"一句话结论","detail":"2句通俗解释与数字[E#]"}],'
+        '"recommendation":{"title":"推荐方案标题","summary":"推荐理由","steps":["步骤1","步骤2","步骤3"]},'
+        '"decision_matrix":{"title":"核心对比矩阵","columns":["维度","方案A","方案B"],"rows":[["行1","值A","值B"]]},'
+        '"pitfalls":[{"title":"误区标题","why":"原因与证据[E#]","fix":"规避动作"}],'
+        '"charts":[{"kind":"bar|line","title":"图标题","subtitle":"口径","unit":"单位","labels":["A","B"],"series":[{"name":"系列1","values":[10,20]}]}]}'
+    )
+    msgs = [
+        {"role": "system", "content": sys_msg},
+        {"role": "user", "content": "\n".join(lines)[:18000]},
+    ]
+    parsed = None
+    last_raw = ""
+    for attempt in range(2):
+        try:
+            call_msgs = msgs if attempt == 0 else msgs + [
+                {"role": "assistant", "content": last_raw[:400] or "（未返回有效 JSON）"},
+                {"role": "user", "content": "请严格只输出一个合法 JSON 对象，不要附加解释或 markdown。"},
+            ]
+            resp = llm_call_fn(call_msgs, False)
+            last_raw = str(((resp or {}).get("message") or {}).get("content") or "").strip()
+            obj = extract_fn(last_raw) or _extract_json_fallback(last_raw)
+            if isinstance(obj, dict) and (obj.get("headline") or obj.get("executive_summary")):
+                parsed = obj
+                break
+        except Exception:
+            break
+
+    if not parsed:
+        fallback["chapters"] = _fallback_chapters(brain)
+        brain["executive_brief"] = fallback
+        return fallback
+
+    exec_paras = _split_paragraphs(parsed.get("executive_summary") or fallback["executive_summary"], max_paras=4) or fallback["executive_paragraphs"]
+    canonical_facts = [str(x).strip()[:240] for x in (parsed.get("canonical_facts") or []) if str(x).strip()][:8]
+    chapter_plan = []
+    for cp in (parsed.get("chapter_plan") or [])[:6]:
+        if isinstance(cp, dict) and cp.get("title"):
+            chapter_plan.append({
+                "kicker": str(cp.get("kicker") or "专题解读").strip()[:28],
+                "title": str(cp.get("title") or "").strip()[:90],
+                "focus": str(cp.get("focus") or "").strip()[:200],
+                "dir_ids": [str(x).strip() for x in (cp.get("dir_ids") or []) if str(x).strip()][:8],
+            })
+
+    key_findings = []
+    for kf in (parsed.get("key_findings") or [])[:6]:
+        if isinstance(kf, dict) and (kf.get("title") or kf.get("detail")):
+            key_findings.append({
+                "tag": str(kf.get("tag") or "核心发现").strip()[:28],
+                "title": str(kf.get("title") or "").strip()[:90],
+                "detail": str(kf.get("detail") or "").strip()[:360],
+            })
+
+    rec_raw = parsed.get("recommendation") if isinstance(parsed.get("recommendation"), dict) else {}
+    rec_steps = [str(x).strip()[:240] for x in (rec_raw.get("steps") or []) if str(x).strip()][:8]
+    rec = {
+        "title": str(rec_raw.get("title") or fallback["recommendation"]["title"]).strip()[:100],
+        "summary": str(rec_raw.get("summary") or fallback["recommendation"]["summary"]).strip()[:600],
+        "steps": rec_steps or fallback["recommendation"]["steps"],
+    }
+
+    dm_raw = parsed.get("decision_matrix") if isinstance(parsed.get("decision_matrix"), dict) else {}
+    dm_cols = [str(x).strip()[:48] for x in (dm_raw.get("columns") or []) if x is not None][:8]
+    dm_rows = []
+    if len(dm_cols) >= 2:
+        for r in (dm_raw.get("rows") or [])[:16]:
+            if isinstance(r, list) and r:
+                dm_rows.append([str(c)[:160] for c in r[:len(dm_cols)]])
+
+    pitfalls = []
+    for pf in (parsed.get("pitfalls") or [])[:6]:
+        if isinstance(pf, dict) and (pf.get("title") or pf.get("why")):
+            pitfalls.append({
+                "title": str(pf.get("title") or "关键风险").strip()[:90],
+                "why": str(pf.get("why") or "").strip()[:500],
+                "fix": str(pf.get("fix") or "").strip()[:300],
+            })
+
+    charts = []
+    for ch in (parsed.get("charts") or [])[:3]:
+        spec = _sanitize_chart_spec(ch)
+        if spec:
+            charts.append(spec)
+
+    brief = {
+        "headline": str(parsed.get("headline") or fallback["headline"]).strip()[:80],
+        "executive_summary": "\n\n".join(exec_paras),
+        "executive_paragraphs": exec_paras,
+        "canonical_facts": canonical_facts,
+        "chapter_plan": chapter_plan,
+        "key_findings": key_findings or fallback["key_findings"],
+        "recommendation": rec,
+        "decision_matrix": {
+            "title": str(dm_raw.get("title") or "核心方案定量对比矩阵").strip()[:80],
+            "columns": dm_cols,
+            "rows": dm_rows,
+        } if dm_rows else {"title": "", "columns": [], "rows": []},
+        "pitfalls": pitfalls or fallback["pitfalls"],
+        "charts": charts,
+        "chapters": [],
+        "_source": "llm",
+    }
+    # Stage 2: non-overlapping per-chapter columnist writing
+    brief["chapters"] = synthesize_report_chapters(
+        brain, genome, brief, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn,
+    )
+    # Stage 3: Chief Editor consistency & readability QA pass
+    _run_editor_qa_pass(brief, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn)
+    brain["executive_brief"] = brief
+    return brief
+
+
+def _build_chapter_clusters(brain: dict[str, Any], brief: dict[str, Any] | None = None, max_chapters: int = 5) -> list[dict[str, Any]]:
+    """Build mutually exclusive chapter clusters using Stage-1 `chapter_plan` when valid."""
+    l1_dirs, grouped = group_evidence_by_l1(brain)
+    hyps = brain.get("hypotheses") or []
+    dirs = brain.get("directions") or []
+    rmap = _dir_root_map(dirs)
+    dir_by_id = {str(d.get("id") or ""): d for d in dirs if d.get("id")}
+    non_empty = [d for d in l1_dirs if grouped.get(str(d.get("id") or ""))]
+    if not non_empty:
+        return []
+
+    plan = (brief or {}).get("chapter_plan") or []
+    clusters: list[dict[str, Any]] = []
+    used_roots: set[str] = set()
+
+    if isinstance(plan, list) and len(plan) >= 2:
+        for cp in plan[:max_chapters]:
+            c_roots: list[str] = []
+            for raw_id in (cp.get("dir_ids") or []):
+                rid = rmap.get(raw_id, raw_id)
+                if rid in grouped and rid not in used_roots and rid not in c_roots:
+                    c_roots.append(rid)
+                    used_roots.add(rid)
+            if not c_roots:
+                continue
+            c_dirs = [dir_by_id[r] for r in c_roots if r in dir_by_id]
+            c_evs: list[dict[str, Any]] = []
+            # Balanced pick inside cluster up to 10 concise evidences
+            idx = 0
+            while len(c_evs) < 10:
+                moved = False
+                for r in c_roots:
+                    bkt = grouped.get(r) or []
+                    if idx < len(bkt):
+                        c_evs.append(bkt[idx])
+                        moved = True
+                        if len(c_evs) >= 10:
+                            break
+                if not moved:
+                    break
+                idx += 1
+            clusters.append({
+                "kicker": str(cp.get("kicker") or "专题解读"),
+                "title": str(cp.get("title") or ""),
+                "focus": str(cp.get("focus") or ""),
+                "dirs": c_dirs,
+                "roots": set(c_roots),
+                "evs": c_evs,
+            })
+
+    # Assign any remaining substantial uncovered L1 module if clusters has room or fold into last
+    leftovers = [d for d in non_empty if str(d.get("id") or "") not in used_roots]
+    if not clusters:
+        if len(non_empty) <= max_chapters:
+            for d in non_empty:
+                did = str(d.get("id") or "")
+                clusters.append({"kicker": "", "title": "", "focus": "", "dirs": [d], "roots": {did}, "evs": grouped.get(did, [])[:10]})
+        else:
+            for d in non_empty[:max_chapters - 1]:
+                did = str(d.get("id") or "")
+                clusters.append({"kicker": "", "title": "", "focus": "", "dirs": [d], "roots": {did}, "evs": grouped.get(did, [])[:10]})
+            tail = non_empty[max_chapters - 1:]
+            tail_evs: list[dict[str, Any]] = []
+            for d in tail:
+                tail_evs.extend(grouped.get(str(d.get("id") or ""), [])[:3])
+            clusters.append({"kicker": "延伸议题", "title": "", "focus": "", "dirs": tail, "roots": {str(d.get("id") or "") for d in tail}, "evs": tail_evs[:10]})
+    elif leftovers and len(clusters) < 6:
+        # Only create an extra chapter if leftover modules actually have >= 3 evidences
+        sig_left = [d for d in leftovers if len(grouped.get(str(d.get("id") or ""), [])) >= 3][:3]
+        if sig_left:
+            l_evs: list[dict[str, Any]] = []
+            for d in sig_left:
+                l_evs.extend(grouped.get(str(d.get("id") or ""), [])[:4])
+            clusters.append({
+                "kicker": "其他发现",
+                "title": "",
+                "focus": "；".join(_strip_module_prefix(str(d.get("title") or ""))[:36] for d in sig_left),
+                "dirs": sig_left,
+                "roots": {str(d.get("id") or "") for d in sig_left},
+                "evs": l_evs[:10],
+            })
+
+    for cl in clusters:
+        c_roots = cl.get("roots") or {str(d.get("id") or "") for d in cl["dirs"]}
+        cl["hyps"] = [
+            h for h in hyps
+            if rmap.get(str(h.get("direction_id") or ""), str(h.get("direction_id") or "")) in c_roots
+        ]
+    return clusters
+
+
+def _sanitize_chapter(raw: Any, llm_authored: bool = True) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    title = str(raw.get("title") or "").strip()[:100]
+    if not title:
+        return None
+    kicker = str(raw.get("kicker") or "专题解读").strip()[:40]
+    lead = str(raw.get("lead") or "").strip()[:420]
+    pull_quote = str(raw.get("pull_quote") or "").strip()[:260]
+    subs = []
+    for sub in (raw.get("subsections") or [])[:4]:
+        if not isinstance(sub, dict):
+            continue
+        heading = str(sub.get("heading") or "").strip()[:80]
+        paras = _split_paragraphs(sub.get("paragraphs") or [], max_paras=4)
+        bullets = [str(b).strip()[:280] for b in (sub.get("bullets") or []) if str(b).strip()][:6]
+        if heading or paras or bullets:
+            subs.append({"heading": heading or "核心观察", "paragraphs": paras, "bullets": bullets})
+    if not subs and not lead:
+        return None
+    return {
+        "kicker": kicker,
+        "title": title,
+        "lead": lead,
+        "subsections": subs,
+        "pull_quote": pull_quote,
+        "_llm": llm_authored,
+    }
+
+
+def _fallback_chapters(brain: dict[str, Any], brief: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    clusters = _build_chapter_clusters(brain, brief=brief, max_chapters=5)
+    chapters: list[dict[str, Any]] = []
+    for idx, cl in enumerate(clusters, 1):
+        clean_title = cl.get("title") or _trim_to_boundary(
+            "；".join(_strip_module_prefix(str(d.get("title") or d.get("id") or "")) for d in cl["dirs"][:2]),
+            52,
+        )
+        lead = f"本章梳理了 {len(cl['evs'])} 条已核实的一手资料，提炼该议题的关键事实与判断边界。"
+        bullets = []
+        for e in cl["evs"][:6]:
+            eid = str(e.get("id") or "")
+            bullets.append(f"[{eid}] {_trim_to_boundary(str(e.get('claim') or ''), 160)}")
+        subs = [{"heading": "核实资料要点", "paragraphs": [], "bullets": bullets}]
+        if cl["hyps"]:
+            h_paras = [_trim_to_boundary(clean_thesis_text(h.get("statement") or ""), 280) for h in cl["hyps"][:2] if h.get("statement")]
+            if h_paras:
+                subs.append({"heading": "核心判断与边界", "paragraphs": h_paras, "bullets": []})
+        chapters.append({
+            "kicker": cl.get("kicker") or f"专题 {idx:02d}",
+            "title": clean_title or f"核心专题 {idx}",
+            "lead": lead,
+            "subsections": subs,
+            "pull_quote": "",
+            "_llm": False,
+        })
+    return chapters
+
+
+def synthesize_report_chapters(
+    brain: dict[str, Any],
+    genome: dict[str, Any] | None = None,
+    brief: dict[str, Any] | None = None,
+    llm_call_fn: Callable[[list[dict[str, Any]], bool], dict[str, Any]] | None = None,
+    extract_json_fn: Callable[[str], dict[str, Any] | None] | None = None,
+) -> list[dict[str, Any]]:
+    """Stage 2: 1 focused LLM call per chapter with canonical facts & non-overlap guardrails."""
+    clusters = _build_chapter_clusters(brain, brief=brief, max_chapters=5)
+    if not clusters:
+        return []
+    if not callable(llm_call_fn):
+        return _fallback_chapters(brain, brief=brief)
+
+    extract_fn = extract_json_fn or _extract_json_fallback
+    goal = str(brain.get("goal") or "").strip()[:400]
+    headline = str((brief or {}).get("headline") or "")[:120]
+    canon = (brief or {}).get("canonical_facts") or []
+    fallback_chs = _fallback_chapters(brain, brief=brief)
+    all_chapters: list[dict[str, Any]] = []
+
+    sys_msg = (
+        "你是面向企业管理者与普通读者的顶级中文商业专栏主笔（参考《经济学人》/ 晚点 LatePost 的清晰文风）。"
+        "请只根据给出的【本章独占专题】一手资料，写出**结构清楚、读起来顺畅、零机器腔**的 1 章 JSON。\n"
+        "写作铁律：\n"
+        "1. 叙述顺序：**发生了什么（背景）→ 真实数据怎么说（依据）→ 反直觉的深层原因（洞察）→ 对读者的启发（建议）**。\n"
+        "2. 段落纪律：每章 2~3 个小节（subsections），每节 2~3 个短自然段，**每段 2~4 句（70~150 字），严禁糊墙**。\n"
+        "3. **禁止复读机**：如果正文已经讲过某件事，**不要再把同样的话抄进 bullets**！只在确实需要列对比清单或检查项时才写 bullets，否则留空 `[]`。\n"
+        "4. **全人话 + 解释缩写**：首次出现英文缩写/术语必须加中文括号说明，例如 `OpenRouter（多模型聚合平台）`。禁止出现 `UCT`、`MCTS`、`T1/T2`、`红队第N轮`、`本波次`、`research_brain`、`deep_dive`、`hedging language` 等黑话。\n"
+        "5. **事实一致性**：严格遵守【全篇统一事实红线】；严禁把已标记不可靠的数据当正面铁证吹捧；严格以资料中的年份/日期为准，绝不瞎编年份。\n"
+        "6. 严禁编造数字或引用 ID！关键数字和事实后标注 `[E#]`。严格只输出一个合法 JSON 对象：\n"
+        '{"kicker":"2-6字板块名","title":"结论型章标题","lead":"1-2句本章核心判断[E1]",'
+        '"subsections":[{"heading":"清晰小标题","paragraphs":["短自然段1[E1]","短自然段2[E2]"],"bullets":[]}],'
+        '"pull_quote":"一句发人深省且不违背事实红线的洞见[E2]"}'
+    )
+
+    for c_i, cl in enumerate(clusters):
+        d_desc = " / ".join(_strip_module_prefix(str(d.get("title") or ""))[:45] for d in cl["dirs"][:4])
+        other_titles = [
+            f"- {oc.get('title') or oc.get('focus') or _strip_module_prefix(str(oc['dirs'][0].get('title') or ''))[:35]}"
+            for j, oc in enumerate(clusters) if j != c_i and oc.get("dirs")
+        ]
+        lines = [
+            f"报告总主题：{goal}",
+            f"报告总标题（务必保持结论一致）：{headline}",
+        ]
+        if canon:
+            lines.append("【全篇统一事实红线（严禁违背！）】")
+            for cf in canon[:6]:
+                lines.append(f"- {cf}")
+        if other_titles:
+            lines.append("【其他章节独占范围（本章严禁重复展开！）】")
+            lines.extend(other_titles[:5])
+        lines.append(f"\n=== 本章独占专题（第 {c_i + 1} 章）：{cl.get('title') or d_desc} ===")
+        if cl.get("focus"):
+            lines.append(f"写作边界：{cl['focus']}")
+        if cl["hyps"]:
+            lines.append("相关已核验判断：")
+            for h in cl["hyps"][:2]:
+                lines.append(f"- {h.get('id')}: {clean_thesis_text(h.get('statement') or '')[:190]}")
+        lines.append("本章一手资料（最多 10 条，仅限引用下列 ID）：")
+        for e in cl["evs"][:10]:
+            lines.append(f"- [{e.get('id')}] {_trim_to_boundary(str(e.get('claim') or ''), 180)}")
+
+        parsed_ch = None
+        last_raw = ""
+        for attempt in range(2):
+            try:
+                call_msgs = [
+                    {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": "\n".join(lines)[:12000]},
+                ]
+                if attempt == 1:
+                    call_msgs.extend([
+                        {"role": "assistant", "content": last_raw[:300] or "（未返回有效 JSON）"},
+                        {"role": "user", "content": "请严格只输出 1 个紧凑合法 JSON 对象（含 kicker/title/lead/subsections），不要超过 1200 字，不要 markdown 代码块。"},
+                    ])
+                resp = llm_call_fn(call_msgs, False)
+                last_raw = str(((resp or {}).get("message") or {}).get("content") or "").strip()
+                obj = extract_fn(last_raw) or _extract_json_fallback(last_raw)
+                if isinstance(obj, dict):
+                    if isinstance(obj.get("chapters"), list) and obj["chapters"]:
+                        parsed_ch = _sanitize_chapter(obj["chapters"][0], llm_authored=True)
+                    else:
+                        parsed_ch = _sanitize_chapter(obj, llm_authored=True)
+                    if parsed_ch:
+                        break
+            except Exception:
+                break
+        if not parsed_ch and len(last_raw) >= 120:
+            parsed_ch = _rescue_chapter_from_prose(last_raw, cl)
+        if not parsed_ch:
+            # Attempt 2: Plain-Markdown Rescue Call (no JSON escaping — 35B models reliably format this!)
+            try:
+                md_sys = (
+                    "你是中文商业专栏主笔。请**直接用纯 Markdown**（严禁输出 JSON、大括号或代码块）写 1 章通俗易读的深度分析：\n"
+                    "格式严格如下：\n"
+                    "# 结论型章标题\n"
+                    "> 1-2句本章核心判断[E1]\n"
+                    "## 小节标题1\n"
+                    "2段短自然段（每段70~140字，关键数字后标注 [E#]）\n"
+                    "## 小节标题2\n"
+                    "2段短自然段\n"
+                    "严禁出现 UCT、MCTS、T1/T2、红队第N轮、本波次、deep_dive 等内部术语；严禁编造数字或引用 ID。"
+                )
+                md_resp = llm_call_fn([
+                    {"role": "system", "content": md_sys},
+                    {"role": "user", "content": "\n".join(lines)[:10000]},
+                ], False)
+                md_raw = str(((md_resp or {}).get("message") or {}).get("content") or "").strip()
+                if md_raw:
+                    parsed_ch = _rescue_chapter_from_prose(md_raw, cl)
+            except Exception:
+                pass
+        if parsed_ch:
+            all_chapters.append(parsed_ch)
+        elif c_i < len(fallback_chs):
+            all_chapters.append(fallback_chs[c_i])
+
+    return all_chapters if all_chapters else fallback_chs
+
+
+def _run_editor_qa_pass(
+    brief: dict[str, Any],
+    llm_call_fn: Callable[[list[dict[str, Any]], bool], dict[str, Any]] | None = None,
+    extract_json_fn: Callable[[str], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """Stage 3: quick Chief Editor consistency check across headline, summary, and chapter leads/quotes."""
+    chapters = brief.get("chapters") or []
+    if not callable(llm_call_fn) or brief.get("_source") != "llm":
+        return {"ok": False, "skipped": True}
+    llm_chs = [c for c in chapters if c.get("_llm")]
+    if len(llm_chs) < 1:
+        return {"ok": False, "skipped": True}
+
+    extract_fn = extract_json_fn or _extract_json_fallback
+    payload = {
+        "headline": brief.get("headline"),
+        "executive_summary": brief.get("executive_paragraphs") or [],
+        "canonical_facts": brief.get("canonical_facts") or [],
+        "chapters": [
+            {
+                "index": idx,
+                "title": ch.get("title"),
+                "lead": ch.get("lead"),
+                "pull_quote": ch.get("pull_quote"),
+            }
+            for idx, ch in enumerate(chapters, 1)
+        ],
+    }
+    sys_msg = (
+        "你是出版前的总编终审（QA）。请只检查三件事：\n"
+        "1. headline 是否与 executive_summary 结论方向完全一致（绝不能写反！）。\n"
+        "2. 各章 title / lead / pull_quote 是否违背 canonical_facts（例如把已标记不可靠的数据当铁证吹捧！）。\n"
+        "3. 是否存在截断残句或生硬的内部黑话（如 UCT/MCTS/红队第N轮/本波次/deep_dive）。\n"
+        "只输出需要修改的项；完全没问题就输出 `{\"fixed_headline\":\"\",\"chapter_fixes\":[]}`。\n"
+        "严格只输出一个合法 JSON 对象：\n"
+        '{"fixed_headline":"","chapter_fixes":[{"index":1,"title":"","lead":"","pull_quote":""}]}'
+    )
+    try:
+        resp = llm_call_fn(
+            [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)[:10000]},
+            ],
+            False,
+        )
+        raw = str(((resp or {}).get("message") or {}).get("content") or "").strip()
+        obj = extract_fn(raw) or _extract_json_fallback(raw)
+        if not isinstance(obj, dict):
+            return {"ok": False}
+        fixed_n = 0
+        fh = str(obj.get("fixed_headline") or "").strip()
+        if fh and len(fh) <= 80:
+            brief["headline"] = fh
+            fixed_n += 1
+        for fx in (obj.get("chapter_fixes") or [])[:6]:
+            if not isinstance(fx, dict):
+                continue
+            try:
+                ci = int(fx.get("index") or 0) - 1
+            except Exception:
+                continue
+            if 0 <= ci < len(chapters):
+                for fld in ("title", "lead", "pull_quote"):
+                    val = str(fx.get(fld) or "").strip()
+                    if val:
+                        chapters[ci][fld] = val[:420]
+                        fixed_n += 1
+        return {"ok": True, "fixed": fixed_n}
+    except Exception:
+        return {"ok": False}

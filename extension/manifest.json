@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ReplayPilot",
-  "version": "0.39.5",
-  "description": "Open-source local-first AI browser copilot: 0-Token Trace-to-Skill 2.0 with self-healing, Event Sentinel monitors, read-only API Sense replay, Web Studio live HTML/chart editor, stuck-send guard, streaming thinking, dual-theme UI, 3-tier safety guardrails and Artifacts Studio.",
+  "name": "ReplayPilot — AI Browser Copilot",
+  "version": "0.55.0",
+  "description": "Open-source local-first AI browser copilot: 0-Token Trace-to-Skill 2.0 with self-healing, Event Sentinel monitors, read-only API Sense pagination replay, streaming thinking, dual-theme UI, 3-tier safety guardrails and Artifacts Studio.",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
@@ -28,7 +28,7 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "ReplayPilot — Open AI Side Panel"
+    "default_title": "BrowserPilot — Open AI Side Panel"
   },
   "options_ui": {
     "open_in_tab": true,
@@ -44,5 +44,6 @@
         "<all_urls>"
       ]
     }
-  ]
+  ],
+  "short_name": "ReplayPilot"
 }

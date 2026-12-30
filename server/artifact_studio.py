@@ -539,6 +539,7 @@ def create_artifact(
     show_peak: bool = True,
     peak_label: str = "",
     footer: str = "",
+    readonly_report: bool = False,
 ) -> dict[str, Any]:
     os.makedirs(store_dir, exist_ok=True)
     _prune_dir(store_dir, keep=200)
@@ -556,6 +557,8 @@ def create_artifact(
         "created_at": now,
         "filename_base": safe_title,
     }
+    if readonly_report:
+        meta["readonly_report"] = True
     res: dict[str, Any] = dict(meta)
     res["ok"] = True
 

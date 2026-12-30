@@ -811,7 +811,7 @@ def _dispatch_send(env_id, env, body, spec_rec, limits, dedupe_key, grounding, d
     if outcome == "copied":
         out["ok"] = True
         out["manual_copy"] = True
-        out["message"] = "已点击复制按钮（manual_copy 模式）：请去目标 IM 客户端粘贴后手动发送，当前尚未确认送达买家。"
+        out["message"] = "已点击复制按钮（manual_copy 模式）：请去千牛粘贴后手动发送，当前尚未确认送达买家。"
     if not out["ok"]:
         out["unknown"] = outcome == "unknown"
         out["typed"] = (outcome == "typed")
@@ -1560,9 +1560,9 @@ def list_attention(limit=60):
             if legacy_relabel:
                 hint = "（历史兼容识别）" + hint
         elif eff == "copied":
-            kind_label = "已复制草稿·待去目标 IM 客户端发送"
-            hint = ("该环境的按钮是「复制草稿」，消息还没有发给对方。请点击「复制全文」后到目标 IM 客户端 Ctrl+V 粘贴发送；"
-                    "发完后点「已在页面发出」归档。若仍未发，不要关闭本提醒。")
+            kind_label = "已复制草稿·待去千牛发送"
+            hint = ("该环境（如 qn-hub）的按钮是「复制草稿」，消息还没有发给买家。请点击「复制全文」后到千牛客户端 Ctrl+V 粘贴发送；"
+                    "发完后点「已在千牛发出」归档。若仍未发，不要关闭本提醒。")
         elif eff == "unknown":
             kind_label = "结果未知·待对账"
             hint = ("点击后超时且未能确认气泡（输入框内容已变化或扩展超时），消息可能已发也可能未发。"
@@ -1672,7 +1672,7 @@ def handle_commit_typed(body):
             return _err("E_NO_SPEC", 404, "未找到该消息对应的 IM 规格，未执行补发。")
         spec = spec_rec["spec"]
         if str((spec.get("input") or {}).get("sendMode") or "").lower() == "manual_copy":
-            return _err("E_MANUAL_COPY_ONLY", 409, "该环境是人工复制模式，请复制全文到目标 IM 客户端粘贴发送，不能自动补点。")
+            return _err("E_MANUAL_COPY_ONLY", 409, "该环境是人工复制模式，请复制全文到千牛客户端粘贴发送，不能自动补点。")
 
         pol = get_policy(env_id)
         gerr = _RS.gate(env, "im_send", spec_id=spec_rec["id"], spec_min_version=spec_rec["min_version"]) if _RS is not None else None
@@ -1756,7 +1756,7 @@ def handle_commit_typed(body):
 
         msg_map = {
             "confirmed": ("补发成功：已在会话消息列表中确认到这条回复。", True),
-            "copied": ("已复制草稿，请切换到目标 IM 客户端粘贴并发送。", False),
+            "copied": ("已复制草稿，请切换到千牛客户端粘贴并发送。", False),
             "typed": ("补发后文字仍留在输入框未发出（可能按钮禁用、页面拦截或焦点不在输入框）。现场文字已原样保留，可再试一次或打开会话手动发送。", False),
             "failed": ("本次未点发送：输入框里的内容已不是原草稿（E_COMPOSER_CHANGED），或发送按钮不可用。未产生任何点击。", False),
             "unknown": ("补发结果未知（超时未回执）。已停止自动重试，请点「只读对账核实」查会话是否收到，切勿直接重复重发。", False),
