@@ -391,12 +391,13 @@
   async function renderHistPanel() {
     if (!histPanel) {
       histPanel = el(`<div class="hist-panel" id="hist-panel" role="dialog" aria-label="历史会话">
-        <div class="tp-head"><b>历史会话</b><span class="tp-acts"><button class="tp-btn" id="hist-close" type="button">关闭</button></span></div>
+        <div class="tp-head"><b>历史会话</b><span class="tp-acts"><button class="tp-btn" id="hist-library" type="button" title="打开全量历史报告书架">报告书架 ↗</button><button class="tp-btn" id="hist-close" type="button">关闭</button></span></div>
         <ul class="hist-list" id="hist-list"></ul>
         <div class="tp-empty" id="hist-empty">暂无历史会话</div>
       </div>`);
       document.body.appendChild(histPanel);
       histPanel.querySelector("#hist-close").addEventListener("click", () => histPanel.classList.remove("on"));
+      histPanel.querySelector("#hist-library").addEventListener("click", () => { histPanel.classList.remove("on"); openReportLibrary(); });
     }
     const on = histPanel.classList.contains("on");
     if (on) { histPanel.classList.remove("on"); return; }
@@ -834,6 +835,19 @@
     if (rid) u += "&run_id=" + encodeURIComponent(rid);
     if (cfg && cfg.token) u += "&token=" + encodeURIComponent(cfg.token);
     return u;
+  }
+  function libraryUrl() {
+    let u = api("/api/ext/research/library");
+    if (cfg && cfg.token) u += "?token=" + encodeURIComponent(cfg.token);
+    return u;
+  }
+  async function openReportLibrary() {
+    const u = libraryUrl();
+    try {
+      const r = await chrome.runtime.sendMessage({ type: "studioOpen", url: u, focus: true });
+      if (r && r.ok) return;
+    } catch (_) {}
+    try { window.open(u, "_blank"); } catch (_) {}
   }
   function renderPlan(sh, p) {
     if (!planDock || !p || !Array.isArray(p.steps)) return;
@@ -3672,6 +3686,8 @@
     }
   }
   if (genomeBtn) genomeBtn.addEventListener("click", () => renderGenomePanel());
+  const libraryBtn = $("#btn-library");
+  if (libraryBtn) libraryBtn.addEventListener("click", () => openReportLibrary());
 
   // ── v0.51.0 Full Detached Run Re-Attachment (Unified Stream Handler) ────
   async function attachActiveRun(run) {

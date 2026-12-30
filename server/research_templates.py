@@ -50,15 +50,59 @@ def _clean_reader_label(text: Any) -> str:
         return ""
     s = re.sub(r"[（(]\s*(?:回应)?红队第\s*\d+\s*轮[^）)]*[）)]", "", s)
     s = re.sub(r"红队第\s*\d+\s*轮(?:盲点)?", "交叉质疑", s)
+    s = re.sub(r"红队缺口修复", "交叉质疑补证", s)
+    s = re.sub(r"红队证伪", "反方核验", s)
+    s = re.sub(r"红队对抗|红队审稿", "独立交叉质疑", s)
+    s = re.sub(r"\bT1\s*[:：]\s*(\d+)", r"一手实证 \1", s)
+    s = re.sub(r"\bT2\s*[:：]\s*(\d+)", r"二级参考 \1", s)
+    s = re.sub(r"\bT1\s*[:：]", "一手实证：", s)
+    s = re.sub(r"\bT2\s*[:：]", "二级参考：", s)
     s = re.sub(r"\bT1\s*(\d+%)", r"一手实证 \1", s)
     s = re.sub(r"\bT1\b", "一手实证", s)
     s = re.sub(r"\bT2\b", "二级参考", s)
     s = re.sub(r"\bT3\b", "背景线索", s)
-    s = re.sub(r"红队对抗|红队审稿", "独立交叉质疑", s)
     s = re.sub(r"\bdeep_dive\b", "重点深挖", s)
     s = re.sub(r"\b(?:UCT|MCTS)\b", "优先级评估", s)
     s = re.sub(r"\s{2,}", " ", s).strip()
     return s
+
+
+def _extract_chapter_stat_chips(ch: dict[str, Any], limit: int = 4) -> list[str]:
+    """Pull up to 4 crisp quantitative fragments from a chapter so skimmers catch numbers immediately."""
+    pool = [str(ch.get("lead") or "")]
+    for sub in (ch.get("subsections") or []):
+        pool.extend(str(x) for x in (sub.get("paragraphs") or []))
+    joined = " ".join(pool)
+    pat = re.compile(
+        r"([A-Za-z\u4e00-\u9fa5]{1,10}\s*[+\-−±]?\s*[$¥￥]?\d+(?:\.\d+)?\s*(?:%|个百分点|万元|亿元|亿美元|万美元|美元|元|倍|人|家|起|份|小时|天|个月|年))"
+    )
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in pat.finditer(joined):
+        tok = re.sub(r"\s+", " ", m.group(1)).strip()
+        if len(tok) < 3 or len(tok) > 22:
+            continue
+        if re.match(r"^(?:第|202\d年|203\d年|199\d年|0\s*年)", tok):
+            continue
+        key = re.sub(r"\s+", "", tok).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(tok)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _parse_prob_pct(raw: Any) -> float | None:
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%", str(raw or ""))
+    if not m:
+        return None
+    try:
+        v = float(m.group(1))
+        return max(0.0, min(100.0, v))
+    except ValueError:
+        return None
 
 
 def _render_inline_md(text: Any, known_eids: set[str] | None = None) -> str:
@@ -159,7 +203,7 @@ def _render_quant_charts_html(charts: list[dict[str, Any]]) -> str:
     except Exception:
         return ""
     blocks = []
-    for ch in charts[:3]:
+    for ch in charts[:5]:
         try:
             kind = str(ch.get("kind") or "bar")
             svg = artifact_studio.render_svg_chart(
@@ -277,28 +321,30 @@ def render_editorial_report_html(
     )
     pitfalls_html = ""
     if brief.get("pitfalls"):
-        pf_cards = "".join(
-            f'<div class="pf-card">'
-            f'<div class="pf-num">误区 {idx}</div>'
-            f'<div class="pf-title">{_render_inline_md(pf.get("title"), known_eids)}</div>'
-            f'<div class="pf-why">{_render_inline_md(pf.get("why"), known_eids)}</div>'
-            + (f'<div class="pf-fix"><b>规避：</b>{_render_inline_md(pf.get("fix"), known_eids)}</div>' if pf.get("fix") else "")
-            + '</div>'
+        pf_rows = "".join(
+            f'<tr><td class="pf-t"><b>误区 {idx}：{_render_inline_md(pf.get("title"), known_eids)}</b></td>'
+            f'<td>{_render_inline_md(pf.get("why"), known_eids)}</td>'
+            f'<td class="pb-ok">{_render_inline_md(pf.get("fix") or "—", known_eids)}</td></tr>'
             for idx, pf in enumerate(brief["pitfalls"][:4], 1)
         )
-        pitfalls_html = f'<div class="sub-hd">最容易踩的坑</div><div class="pf-grid">{pf_cards}</div>'
+        pitfalls_html = (
+            f'<div class="sub-hd">最容易踩的坑（误区 → 实证原因 → 规避动作）</div>'
+            f'<div class="panel tbl-panel"><div class="tbl-scroll"><table>'
+            f'<thead><tr><th>常见误区</th><th>为什么错 / 实证锚点</th><th>立刻规避</th></tr></thead>'
+            f'<tbody>{pf_rows}</tbody></table></div></div>'
+        )
 
     kfs_html = ""
     if brief.get("key_findings"):
         kf_cards = "".join(
-            f'<div class="kf-card">'
-            f'<div class="kf-tag">{_esc(kf.get("tag") or "核心发现")}</div>'
-            f'<div class="kf-title">{_render_inline_md(kf.get("title") or "", known_eids)}</div>'
-            f'<div class="kf-detail">{_render_inline_md(kf.get("detail") or "", known_eids)}</div>'
-            f'</div>'
-            for kf in (brief.get("key_findings") or [])[:6]
+            f'<div class="kf-pill-row">'
+            f'<span class="kf-tag">{_esc(kf.get("tag") or "洞察")}</span>'
+            f'<div class="kf-line"><b>{_render_inline_md(kf.get("title") or "", known_eids)}</b>'
+            + (f'<span class="kf-d"> — {_render_inline_md(kf.get("detail") or "", known_eids)}</span>' if kf.get("detail") else "")
+            + f'</div></div>'
+            for kf in (brief.get("key_findings") or [])[:4]
         )
-        kfs_html = f'<div class="sub-hd">关键洞察速览</div><div class="kf-grid">{kf_cards}</div>'
+        kfs_html = f'<div class="kf-compact">{kf_cards}</div>'
 
     pb = brief.get("strategic_playbook") if isinstance(brief.get("strategic_playbook"), dict) else {}
     bc = pb.get("bluf_card") if isinstance(pb.get("bluf_card"), dict) else {}
@@ -327,6 +373,42 @@ def render_editorial_report_html(
             f'</div></section>'
         )
 
+    visual_map_html = ""
+    vm_truths = [str(kf.get("title") or "").strip() for kf in (brief.get("key_findings") or [])[:3] if str(kf.get("title") or "").strip()]
+    vm_pits = [str(pf.get("title") or "").strip() for pf in (brief.get("pitfalls") or [])[:3] if str(pf.get("title") or "").strip()]
+    vm_steps = [
+        (str(it.get("phase") or f"阶段{i+1}").strip(), str(it.get("objective") or "").strip()[:34])
+        for i, it in enumerate((pb.get("how_to_execute") or [])[:3])
+        if isinstance(it, dict)
+    ]
+    vm_scens_raw = [it for it in ((pb.get("future_scenarios") or {}).get("scenarios") or [])[:3] if isinstance(it, dict) and it.get("name")]
+    if vm_truths or vm_pits or vm_steps or vm_scens_raw:
+        sc_probs = [_parse_prob_pct(it.get("probability")) for it in vm_scens_raw]
+        if vm_scens_raw and all(p is None for p in sc_probs):
+            sc_probs = [round(100.0 / len(vm_scens_raw), 1)] * len(vm_scens_raw)
+        sc_cols_map = ["#0f766e", "#c96442", "#b91c1c"]
+        vm_sc_html = "".join(
+            f'<div class="vm-prob-row"><span class="vm-pl">{_esc(str(it.get("name") or "")[:14])}</span>'
+            f'<span class="vm-pt"><i style="width:{max(6, min(100, int(round(sc_probs[i] or 0))))}%;background:{sc_cols_map[i % 3]}"></i></span>'
+            f'<span class="vm-pv">{int(round(sc_probs[i] or 0))}%</span></div>'
+            for i, it in enumerate(vm_scens_raw)
+        ) if vm_scens_raw else '<div class="vm-empty">见后续章节情景分析</div>'
+        vm_cols = [
+            ("01 核心真相", "#sec-exec", "<ul>" + "".join(f"<li>{_esc(x[:36])}</li>" for x in vm_truths) + "</ul>" if vm_truths else '<div class="vm-empty">见核心洞察</div>', "ok"),
+            ("02 核心避坑", "#sec-exec", "<ul>" + "".join(f"<li>{_esc(x[:36])}</li>" for x in vm_pits) + "</ul>" if vm_pits else '<div class="vm-empty">见常见误区</div>', "bad"),
+            ("03 三步落地", "#pb-how" if vm_steps else "#sec-exec", "".join(f'<div class="vm-st"><b>{_esc(ph[:14])}</b><span>{_esc(ob)}</span></div>' for ph, ob in vm_steps) if vm_steps else '<div class="vm-empty">见执行路径</div>', "acc"),
+            ("04 情景权重", "#pb-future" if vm_scens_raw else "#sec-quant", vm_sc_html, "mut"),
+        ]
+        vm_nodes = '<div class="vm-arrow" aria-hidden="true">→</div>'.join(
+            f'<a class="vm-node vm-{cls}" href="{href}"><div class="vm-nh">{_esc(lbl)}</div><div class="vm-nb">{body}</div></a>'
+            for lbl, href, body, cls in vm_cols
+        )
+        visual_map_html = (
+            f'<section id="sec-visual-map" class="vm-wrap" aria-label="一图看懂全篇决策地图">'
+            f'<div class="vm-hd"><span>一图看懂全篇决策地图</span><small>点击任意卡片直达对应章节 · 按键盘 D 切换速览/精读</small></div>'
+            f'<div class="vm-flow">{vm_nodes}</div></section>'
+        )
+
     rec_card_html = ""
     if not has_pb_how:
         rec_card_html = (
@@ -340,7 +422,7 @@ def render_editorial_report_html(
 
     exec_sec_html = (
         f'<section id="sec-exec" class="sec">'
-        f'<h2><span class="sec-no">01</span>核心洞察与常见误区</h2>'
+        f'<h2><span class="sec-no">02</span>认知纠偏与避坑对照</h2>'
         f'{kfs_html}'
         f'{rec_card_html}'
         + pitfalls_html
@@ -357,9 +439,13 @@ def render_editorial_report_html(
             ch_title = str(ch.get("title") or f"核心专题 {idx}")
             chapter_toc_items.append((ch_id, f"{idx:02d}. {ch_title[:16]}{'…' if len(ch_title) > 16 else ''}"))
             sub_html_parts = []
+            ch_char_cnt = 0
             for sub in (ch.get("subsections") or []):
-                ps = "".join(f'<p class="ch-p">{_render_inline_md(pr, known_eids)}</p>' for pr in (sub.get("paragraphs") or []) if str(pr).strip())
-                bs = "".join(f'<li>{_render_inline_md(bl, known_eids)}</li>' for bl in (sub.get("bullets") or []) if str(bl).strip())
+                p_list = [pr for pr in (sub.get("paragraphs") or []) if str(pr).strip()]
+                b_list = [bl for bl in (sub.get("bullets") or []) if str(bl).strip()]
+                ch_char_cnt += sum(len(str(pr)) for pr in p_list) + sum(len(str(bl)) for bl in b_list)
+                ps = "".join(f'<p class="ch-p">{_render_inline_md(pr, known_eids)}</p>' for pr in p_list)
+                bs = "".join(f'<li>{_render_inline_md(bl, known_eids)}</li>' for bl in b_list)
                 sub_html_parts.append(
                     f'<div class="ch-sub">'
                     f'<h3>{_render_inline_md(sub.get("heading") or "核心观察", known_eids)}</h3>'
@@ -367,22 +453,33 @@ def render_editorial_report_html(
                     + (f'<ul class="ch-bullets">{bs}</ul>' if bs else "")
                     + f'</div>'
                 )
+            chips = _extract_chapter_stat_chips(ch, limit=4)
+            chips_html = (
+                '<div class="ch-chips">' + "".join(f'<span class="ch-chip">{_esc(c)}</span>' for c in chips) + '</div>'
+                if chips else ""
+            )
             pq_html = (
                 f'<blockquote class="pull-quote">{_render_inline_md(ch.get("pull_quote"), known_eids)}</blockquote>'
                 if str(ch.get("pull_quote") or "").strip() else ""
+            )
+            sub_cnt = len(sub_html_parts)
+            body_wrap = (
+                f'<button type="button" class="ch-toggle-btn" data-ch-toggle="1">展开本章精读（约 {ch_char_cnt} 字 · {sub_cnt} 小节）▾</button>'
+                f'<div class="ch-body-wrap">{"".join(sub_html_parts)}{pq_html}</div>'
+                if sub_html_parts else pq_html
             )
             ch_blocks.append(
                 f'<article class="chapter" id="{ch_id}">'
                 f'<div class="ch-hd"><span class="ch-kicker">CHAPTER {idx:02d} · {_esc(ch.get("kicker") or "专题深剖")}</span></div>'
                 f'<h3 class="ch-title">{_render_inline_md(ch_title, known_eids)}</h3>'
                 + (f'<div class="ch-lead">{_render_inline_md(ch.get("lead"), known_eids)}</div>' if str(ch.get("lead") or "").strip() else "")
-                + "".join(sub_html_parts)
-                + pq_html
+                + chips_html
+                + body_wrap
                 + f'</article>'
             )
         chapters_html = (
             f'<section id="sec-chapters" class="sec">'
-            f'<h2><span class="sec-no">02</span>深度专题解读</h2>'
+            f'<h2><span class="sec-no">03</span>深度专题拆解（零重复 · 按需展开）</h2>'
             + "".join(ch_blocks)
             + f'</section>'
         )
@@ -416,10 +513,37 @@ def render_editorial_report_html(
     if dm_html or quant_charts_html or calc_logs_html:
         quant_sec_html = (
             f'<section id="sec-quant" class="sec">'
-            f'<h2><span class="sec-no">03</span>定量对比与算账</h2>'
-            f'{dm_html}{quant_charts_html}{calc_logs_html}'
+            f'<h2><span class="sec-no">01</span>数据图表与定量对比</h2>'
+            f'{quant_charts_html}{dm_html}{calc_logs_html}'
             f'</section>'
         )
+
+    def _render_ai_visual_card(v: dict[str, Any], badge_txt: str) -> str:
+        du = str(v.get("data_uri") or "")
+        if not du.startswith("data:image/"):
+            return ""
+        v_title = str(v.get("title") or badge_txt).strip()
+        ext = "jpg" if "jpeg" in du[:32].lower() else "png"
+        safe_fn = re.sub(r'[\\/:*?"<>|\s]+', "_", v_title).strip("_")[:36] or "infographic"
+        fname = f"{safe_fn}.{ext}"
+        tags_html = "".join(f'<span class="ai-vis-tag">{_esc(t)}</span>' for t in (v.get("tags") or [])[:3] if str(t).strip())
+        return (
+            f'<figure class="ai-vis-card">'
+            f'<div class="ai-vis-media"><img src="{_esc(du)}" alt="{_esc(v_title)}" data-zoomable="1"></div>'
+            f'<figcaption class="ai-vis-cap">'
+            f'<div class="ai-vis-hd"><span class="ai-vis-badge">{_esc(badge_txt)}</span><b>{_esc(v.get("title") or "")}</b>'
+            f'<div class="ai-vis-tools">'
+            f'<button type="button" class="ai-vis-btn" data-zoom-trigger="1">🔍 全屏放大</button>'
+            f'<a class="ai-vis-dl" href="{_esc(du)}" download="{_esc(fname)}">⬇ 下载高清图</a>'
+            f'</div></div>'
+            + (f'<p>{_esc(v.get("caption"))}</p>' if v.get("caption") else "")
+            + (f'<div class="ai-vis-tags">{tags_html}</div>' if tags_html else "")
+            + f'</figcaption></figure>'
+        )
+
+    ai_visuals = [v for v in (brief.get("ai_visuals") or []) if isinstance(v, dict) and str(v.get("data_uri") or "").startswith("data:image/")]
+    hero_visual_html = "".join(_render_ai_visual_card(v, "⚡ 一图吃透 · 核心信息图") for v in ai_visuals if v.get("slot") in ("onepager", "hero"))
+    arch_visual_html = "".join(_render_ai_visual_card(v, "🧭 落地架构与决策信息图") for v in ai_visuals if v.get("slot") not in ("onepager", "hero"))
 
     playbook_sec_html = ""
     pb_toc_items = []
@@ -427,6 +551,16 @@ def render_editorial_report_html(
         pb_parts = []
         if pb.get("how_to_execute"):
             pb_toc_items.append(("pb-how", "4.1 落地执行蓝图"))
+            tl_items = pb["how_to_execute"][:4]
+            tl_strip = '<div class="pb-tl-arrow" aria-hidden="true">→</div>'.join(
+                f'<div class="pb-tl-node"><div class="pb-tl-num">{i}</div>'
+                f'<div class="pb-tl-ph">{_esc(it.get("phase") or f"阶段 {i}")}</div>'
+                f'<div class="pb-tl-obj">{_esc(str(it.get("objective") or "")[:38])}</div>'
+                + (f'<div class="pb-tl-bud">{_esc(str(it.get("threshold") or "")[:48])}</div>' if it.get("threshold") else "")
+                + f'</div>'
+                for i, it in enumerate(tl_items, 1)
+            )
+            tl_html = f'<div class="pb-timeline" aria-label="阶段实施时间轴">{tl_strip}</div>'
             h_cards = "".join(
                 f'<div class="pb-phase">'
                 f'<div class="pb-ph-tag">{_esc(it.get("phase") or "阶段")}</div>'
@@ -436,9 +570,9 @@ def render_editorial_report_html(
                 + (f'<div><b>门槛/预算：</b>{_render_inline_md(it.get("threshold"), known_eids)}</div>' if it.get("threshold") else "")
                 + (f'<div><b>验收指标：</b>{_render_inline_md(it.get("kpi"), known_eids)}</div>' if it.get("kpi") else "")
                 + f'</div></div>'
-                for it in pb["how_to_execute"][:4]
+                for it in tl_items
             )
-            pb_parts.append(f'<div id="pb-how" class="pb-block"><h3 class="pb-h3">4.1 可落地执行蓝图（从战略到底层动作）</h3><div class="pb-phase-grid">{h_cards}</div></div>')
+            pb_parts.append(f'<div id="pb-how" class="pb-block"><h3 class="pb-h3">4.1 可落地执行蓝图（从战略到底层动作）</h3>{tl_html}<div class="pb-phase-grid">{h_cards}</div></div>')
 
         if pb.get("benchmark_teardowns"):
             pb_toc_items.append(("pb-bench", "4.2 标杆正反拆解"))
@@ -461,6 +595,21 @@ def render_editorial_report_html(
         if pb.get("solution_stress_test"):
             pb_toc_items.append(("pb-stress", "4.3 方案自毁审计"))
             st_cls = {"真壁垒": "ok", "阶段性窗口": "warn", "易被击穿": "bad"}
+            st_items = pb["solution_stress_test"][:5]
+            c_ok = sum(1 for x in st_items if str(x.get("verdict") or "") == "真壁垒")
+            c_bad = sum(1 for x in st_items if str(x.get("verdict") or "") == "易被击穿")
+            c_warn = max(0, len(st_items) - c_ok - c_bad)
+            tot_st = max(1, len(st_items))
+            dur_bar_html = (
+                f'<div class="pb-dur-box">'
+                f'<div class="pb-dur-hd"><span>护城河耐久性分布（共 {len(st_items)} 项关键杠杆）</span>'
+                f'<span class="pb-dur-leg"><i class="ok"></i>真壁垒 {c_ok} · <i class="warn"></i>阶段性窗口 {c_warn} · <i class="bad"></i>易被击穿 {c_bad}</span></div>'
+                f'<div class="pb-dur-bar">'
+                + (f'<span class="dur-seg ok" style="width:{c_ok / tot_st * 100:.1f}%">{c_ok}</span>' if c_ok else "")
+                + (f'<span class="dur-seg warn" style="width:{c_warn / tot_st * 100:.1f}%">{c_warn}</span>' if c_warn else "")
+                + (f'<span class="dur-seg bad" style="width:{c_bad / tot_st * 100:.1f}%">{c_bad}</span>' if c_bad else "")
+                + f'</div></div>'
+            )
             s_cards = "".join(
                 f'<div class="pb-stress">'
                 f'<div class="pb-st-hd"><b>{_render_inline_md(it.get("moat_or_lever") or "", known_eids)}</b>'
@@ -469,9 +618,9 @@ def render_editorial_report_html(
                 f'<div><span class="pb-mini ok">成立依据</span><p>{_render_inline_md(it.get("why_it_holds") or "", known_eids)}</p></div>'
                 f'<div><span class="pb-mini bad">击穿路径（自毁检验）</span><p>{_render_inline_md(it.get("how_it_breaks") or "", known_eids)}</p></div>'
                 f'</div></div>'
-                for it in pb["solution_stress_test"][:5]
+                for it in st_items
             )
-            pb_parts.append(f'<div id="pb-stress" class="pb-block"><h3 class="pb-h3">4.3 方案自毁审计（凭什么它是真护城河 / 最优解？）</h3><div class="pb-stress-list">{s_cards}</div></div>')
+            pb_parts.append(f'<div id="pb-stress" class="pb-block"><h3 class="pb-h3">4.3 方案自毁审计（凭什么它是真护城河 / 最优解？）</h3>{dur_bar_html}<div class="pb-stress-list">{s_cards}</div></div>')
 
         if pb.get("white_space_plays"):
             pb_toc_items.append(("pb-ws", "4.4 非共识白地打法"))
@@ -490,6 +639,28 @@ def render_editorial_report_html(
         fs = pb.get("future_scenarios") if isinstance(pb.get("future_scenarios"), dict) else {}
         if fs.get("scenarios") or fs.get("no_regret_moves") or fs.get("early_warnings"):
             pb_toc_items.append(("pb-future", "4.5 未来情景与哨兵"))
+            sc_items = [it for it in (fs.get("scenarios") or [])[:3] if isinstance(it, dict)]
+            prob_bar_html = ""
+            if sc_items:
+                p_vals = [_parse_prob_pct(it.get("probability")) for it in sc_items]
+                if all(v is None for v in p_vals):
+                    p_vals = [100.0 / len(sc_items)] * len(sc_items)
+                else:
+                    known_sum = sum(v for v in p_vals if v is not None)
+                    miss_n = sum(1 for v in p_vals if v is None)
+                    fill_v = max(5.0, (100.0 - known_sum) / miss_n) if miss_n else 0.0
+                    p_vals = [fill_v if v is None else v for v in p_vals]
+                p_tot = max(1.0, sum(p_vals))
+                p_cls = ("sc-a", "sc-b", "sc-c")
+                segs = "".join(
+                    f'<span class="prob-seg {p_cls[i % 3]}" style="width:{p_vals[i] / p_tot * 100:.1f}%">{int(round(p_vals[i]))}%</span>'
+                    for i in range(len(sc_items))
+                )
+                legs = "".join(
+                    f'<span><i class="{p_cls[i % 3]}"></i>{_esc(str(sc_items[i].get("name") or "")[:18])} ({int(round(p_vals[i]))}%)</span>'
+                    for i in range(len(sc_items))
+                )
+                prob_bar_html = f'<div class="pb-prob-box"><div class="pb-prob-bar">{segs}</div><div class="pb-prob-leg">{legs}</div></div>'
             sc_cards = "".join(
                 f'<div class="pb-sc">'
                 f'<div class="pb-sc-hd"><b>{_esc(it.get("name"))}</b>'
@@ -499,27 +670,30 @@ def render_editorial_report_html(
                 f'<div class="pb-ws-r"><b>格局演化：</b>{_render_inline_md(it.get("winners_losers") or "", known_eids)}</div>'
                 f'<div class="pb-ws-r"><b>应对策略：</b>{_render_inline_md(it.get("response") or "", known_eids)}</div>'
                 f'</div>'
-                for it in (fs.get("scenarios") or [])[:3]
+                for it in sc_items
             )
             nr_html = (
                 f'<div class="pb-nr"><b>全情景无悔动作：</b>'
                 f'<ul>{"".join(f"<li>{_render_inline_md(x, known_eids)}</li>" for x in (fs.get("no_regret_moves") or [])[:4])}</ul></div>'
                 if fs.get("no_regret_moves") else ""
             )
-            ew_rows = "".join(
-                f'<tr><td><b>{_render_inline_md(w.get("signal") or "", known_eids)}</b></td>'
-                f'<td>{_render_inline_md(w.get("threshold") or "", known_eids)}</td>'
-                f'<td>{_render_inline_md(w.get("action") or "", known_eids)}</td></tr>'
-                for w in (fs.get("early_warnings") or [])[:5]
+            ew_items = [w for w in (fs.get("early_warnings") or [])[:5] if isinstance(w, dict) and w.get("signal")]
+            ew_cards = "".join(
+                f'<div class="ew-card">'
+                f'<div class="ew-sig"><span class="ew-dot"></span><b>{_render_inline_md(w.get("signal") or "", known_eids)}</b></div>'
+                f'<div class="ew-thr"><span>红线阈值</span>{_render_inline_md(w.get("threshold") or "", known_eids)}</div>'
+                f'<div class="ew-act"><b>转向动作：</b>{_render_inline_md(w.get("action") or "", known_eids)}</div>'
+                f'</div>'
+                for w in ew_items
             )
             ew_html = (
-                f'<div class="panel tbl-panel" style="margin-top:12px"><div class="panel-hd">可公开盯盘的早期预警哨兵</div>'
-                f'<div class="tbl-scroll"><table><thead><tr><th>监测指标</th><th>转向触发阈值</th><th>立刻执行的转向动作</th></tr></thead>'
-                f'<tbody>{ew_rows}</tbody></table></div></div>'
-                if ew_rows else ""
+                f'<div class="ew-wrap"><div class="panel-hd" style="padding:4px 0 10px">可公开盯盘的早期预警哨兵（红线仪表卡）</div>'
+                f'<div class="ew-grid">{ew_cards}</div></div>'
+                if ew_cards else ""
             )
             pb_parts.append(
                 f'<div id="pb-future" class="pb-block"><h3 class="pb-h3">4.5 未来 2–5 年多情景推演与预警哨兵</h3>'
+                + prob_bar_html
                 + (f'<div class="pb-sc-grid">{sc_cards}</div>' if sc_cards else "")
                 + nr_html + ew_html + f'</div>'
             )
@@ -527,6 +701,7 @@ def render_editorial_report_html(
         playbook_sec_html = (
             f'<section id="sec-playbook" class="sec pb-sec">'
             f'<h2><span class="sec-no">04</span>深度解决方案、标杆拆解与未来推演</h2>'
+            + arch_visual_html
             + "".join(pb_parts)
             + f'</section>'
         )
@@ -541,7 +716,7 @@ def render_editorial_report_html(
         if h.get("revisions"):
             revs_list = "".join(
                 f"<li><b>第{r.get('round')}轮</b>：{_esc(st_zh.get(str(r.get('prev_status') or ''), r.get('prev_status')))}({r.get('prev_conf')}%) → "
-                f"<b>{_esc(st_zh.get(str(r.get('new_status') or ''), r.get('new_status')))}({r.get('new_conf')}%)</b> — {_render_inline_md(r.get('reason'), known_eids)}</li>"
+                f"<b>{_esc(st_zh.get(str(r.get('new_status') or ''), r.get('new_status')))}({r.get('new_conf')}%)</b> — {_render_inline_md(_clean_reader_label(r.get('reason')), known_eids)}</li>"
                 for r in h["revisions"]
             )
             revs_html = (
@@ -569,8 +744,9 @@ def render_editorial_report_html(
     hyp_sec_html = (
         f'<section id="sec-hyps" class="sec">'
         f'<h2><span class="sec-no">附录 A</span>核心判断与争议核验</h2>'
-        f'{hyp_meter}{"".join(hyp_cards) or "<div class=\"panel\">暂无假设记录。</div>"}'
-        f'</section>'
+        f'<details class="app-acc" id="acc-hyps"><summary>展开查看全部 {len(hyps)} 条核心判断的置信度标尺与核验演进（默认折叠，正文已提炼全部结论）</summary>'
+        f'<div style="margin-top:12px">{hyp_meter}{"".join(hyp_cards) or "<div class=\"panel\">暂无假设记录。</div>"}</div>'
+        f'</details></section>'
     )
 
     sorted_dirs = sorted(
@@ -610,6 +786,8 @@ def render_editorial_report_html(
     ev_sec_html = (
         f'<section id="sec-ev" class="sec">'
         f'<h2><span class="sec-no">附录 C</span>完整来源资料库（点击标题直达原文）</h2>'
+        f'<details class="app-acc" id="acc-ev"><summary>展开检索全部 {len(evs)} 条完整来源资料库（点击正文 [E#] 引用会自动展开并定位）</summary>'
+        f'<div style="margin-top:12px">'
         f'<div class="ev-filter">'
         f'<button type="button" class="rbtn on" data-ft="ALL">全部 ({len(evs)})</button>'
         f'<button type="button" class="rbtn" data-ft="T1">一手实证 ({sum(1 for e in evs if e.get("tier")=="T1")})</button>'
@@ -620,7 +798,7 @@ def render_editorial_report_html(
         f'<div class="panel tbl-panel"><div class="tbl-scroll">'
         f'<table id="ev-table"><thead><tr><th>编号</th><th>可信等级</th><th>核心事实与摘录</th><th>时间</th><th>来源</th></tr></thead>'
         f'<tbody>{ev_rows or "<tr><td colspan=\"5\">暂无证据记录</td></tr>"}</tbody></table></div></div>'
-        f'</section>'
+        f'</div></details></section>'
     )
 
     q_row_list = []
@@ -632,7 +810,7 @@ def render_editorial_report_html(
             f"<tr><td class='mono'>{_esc(q.get('id'))}</td><td>{q_prio_lbl}</td>"
             f"<td><span class='dst dst-{q_cls}'>{_esc(q_status_zh.get(str(q.get('status') or ''), q.get('status')))}</span></td>"
             f"<td>{_render_inline_md(q.get('question'), known_eids)}</td>"
-            f"<td>{_render_inline_md(q.get('answer_summary') or '—', known_eids)}"
+            f"<td>{_render_inline_md(_clean_reader_label(q.get('answer_summary') or '—'), known_eids)}"
             + (f"<div class='quote'>来源：{q_eids}</div>" if q_eids else "")
             + f"</td></tr>"
         )
@@ -666,8 +844,8 @@ def render_editorial_report_html(
     md_lines = [
         f"# {rpt_title}",
         f"> **{brief.get('headline') or rpt_title}**",
-        f"> {brief.get('executive_summary') or rpt_sub}",
-        f"> 质量分：{ev_eval['fitness_score']}/100 ｜ 实读验真 T1：{verified_t1_n}/{ev_eval['evidence_total']} ｜ 阶段：P{int(brain.get('phase') or 1)} · W{int(brain.get('wave_index') or 1)} ｜ 红队：{ev_eval['red_team_runs']} 轮",
+        f"> {brief.get('executive_summary') or _clean_reader_label(rpt_sub)}",
+        f"> 可信度：{ev_eval['fitness_score']}/100 ｜ 一手实证：{verified_t1_n}/{ev_eval['evidence_total']} ｜ 第 {int(brain.get('phase') or 1)} 阶段 · 共 {int(brain.get('wave_index') or 1)} 轮 ｜ 独立交叉质疑：{ev_eval['red_team_runs']} 轮",
         "",
         "## 推荐落地路径",
         f"**{rec.get('title') or ''}**：{rec.get('summary') or ''}",
@@ -734,15 +912,17 @@ def render_editorial_report_html(
     toc_links = []
     if bluf_html:
         toc_links.append(("sec-bluf", "00 30秒拍板", False))
-    toc_links.append(("sec-exec", "01 核心洞察", False))
+    if visual_map_html:
+        toc_links.append(("sec-visual-map", "一图看懂全篇", False))
+    if quant_sec_html:
+        toc_links.append(("sec-quant", "01 图表与定量", False))
+    toc_links.append(("sec-exec", "02 认知纠偏", False))
     if chapters_html:
-        toc_links.append(("sec-chapters", f"02 深度专题 ({len(chapters)})", False))
+        toc_links.append(("sec-chapters", f"03 深度专题 ({len(chapters)})", False))
         for cid_t, clbl in chapter_toc_items:
             toc_links.append((cid_t, clbl, True))
-    if quant_sec_html:
-        toc_links.append(("sec-quant", "03 定量算账", False))
     if playbook_sec_html:
-        toc_links.append(("sec-playbook", "04 深度解决方案", False))
+        toc_links.append(("sec-playbook", "04 落地与推演", False))
         for pid_t, plbl in pb_toc_items:
             toc_links.append((pid_t, plbl, True))
     toc_links.extend([
@@ -756,11 +936,12 @@ def render_editorial_report_html(
         for sid, lbl, is_sub in toc_links
     )
     exec_paras = brief.get("executive_paragraphs") or ([str(brief.get("executive_summary") or "")] if brief.get("executive_summary") else [])
-    hero_sum_html = "".join(f'<p class="hero-sum">{_render_inline_md(pr, known_eids)}</p>' for pr in exec_paras if str(pr).strip())
+    hero_sum_html = "" if bluf_html else "".join(f'<p class="hero-sum">{_render_inline_md(pr, known_eids)}</p>' for pr in exec_paras if str(pr).strip())
     brief_badge = "AI 主编综合" if brief.get("_source") == "llm" else "结构化摘要"
+    default_density = "skim" if len(chapters) >= 3 else "full"
 
     return f"""<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-density="{default_density}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -943,8 +1124,85 @@ tr.ev-flash{{animation:evflash 2s ease}}
 .pb-prob{{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:750;background:var(--acc-soft);color:var(--acc);font-variant-numeric:tabular-nums}}
 .pb-nr{{margin-top:12px;background:var(--ok-soft);border:1px solid var(--bd);border-left:4px solid var(--ok);border-radius:12px;padding:12px 16px;font-size:13px;line-height:1.65}}
 .pb-nr ul{{margin:6px 0 0;padding-left:18px;display:grid;gap:4px}}
-@media(max-width:980px){{.bluf-grid,.pb-st-cols{{grid-template-columns:1fr}}}}
-@media print{{#read-progress,.toc,.rpt-actions,.ev-filter,#cite-pop{{display:none!important}}.shell{{display:block;max-width:100%;padding:0}}body{{background:#fff;color:#000}}.hero,.bluf-card,.pb-phase,.pb-stress,.pb-ws,.pb-sc,.h-card,.pf-card,.rec-card,.panel,.chart-card{{break-inside:avoid;box-shadow:none}}details.rev-acc,details.calc-acc{{display:block}}}}
+.density-seg{{display:inline-flex;border:1px solid var(--bd2);border-radius:10px;overflow:hidden;background:var(--surface2);padding:2px;gap:2px}}
+.dseg-btn{{border:0;background:transparent;color:var(--ink2);font-size:12.5px;font-weight:650;padding:5px 11px;border-radius:8px;cursor:pointer;transition:all .14s;white-space:nowrap}}
+.dseg-btn.on{{background:var(--surface);color:var(--acc);box-shadow:0 1px 2px rgba(0,0,0,.08)}}
+.vm-wrap{{margin:16px 0 22px;background:var(--surface);border:1px solid var(--bd);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow);scroll-margin-top:20px}}
+.vm-hd{{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px}}
+.vm-hd span{{font-size:14.5px;font-weight:800;color:var(--ink)}}
+.vm-hd small{{font-size:11.5px;color:var(--mut)}}
+.vm-flow{{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;gap:8px;align-items:stretch}}
+.vm-arrow{{display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:18px;font-weight:700}}
+.vm-node{{display:flex;flex-direction:column;gap:8px;padding:12px 13px;border-radius:12px;border:1px solid var(--bd);text-decoration:none;color:var(--ink2);background:var(--surface2);transition:transform .12s,border-color .12s;min-width:0}}
+.vm-node:hover{{transform:translateY(-1px);border-color:var(--acc)}}
+.vm-nh{{font-size:12px;font-weight:800;letter-spacing:.03em}}
+.vm-ok{{border-top:3px solid var(--ok)}}.vm-ok .vm-nh{{color:var(--ok)}}
+.vm-bad{{border-top:3px solid var(--bad)}}.vm-bad .vm-nh{{color:var(--bad)}}
+.vm-acc{{border-top:3px solid var(--acc)}}.vm-acc .vm-nh{{color:var(--acc)}}
+.vm-mut{{border-top:3px solid var(--warn)}}.vm-mut .vm-nh{{color:var(--warn)}}
+.vm-nb ul{{margin:0;padding-left:15px;display:grid;gap:4px;font-size:12px;line-height:1.45}}
+.vm-st{{font-size:12px;line-height:1.4;margin-bottom:5px;display:grid;gap:1px}}
+.vm-st b{{color:var(--ink);font-size:11.5px}}
+.vm-st span{{color:var(--ink2)}}
+.vm-prob-row{{display:grid;grid-template-columns:minmax(0,1fr) 56px 32px;gap:6px;align-items:center;font-size:11.5px;margin-bottom:5px}}
+.vm-pl{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}}
+.vm-pt{{height:7px;background:var(--bd);border-radius:999px;overflow:hidden;display:block}}
+.vm-pt i{{display:block;height:100%;border-radius:999px}}
+.vm-pv{{text-align:right;font-weight:750;font-variant-numeric:tabular-nums;color:var(--ink2)}}
+.vm-empty{{font-size:12px;color:var(--mut)}}
+.ch-chips{{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}}
+.ch-chip{{padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:650;background:var(--surface2);border:1px solid var(--bd);color:var(--ink);font-variant-numeric:tabular-nums}}
+.ch-toggle-btn{{display:none;margin-top:8px;padding:6px 12px;border-radius:9px;border:1px solid var(--bd2);background:var(--surface2);color:var(--ink2);font-size:12.5px;font-weight:650;cursor:pointer}}
+.ch-toggle-btn:hover{{border-color:var(--acc);color:var(--acc)}}
+html[data-density="skim"] .chapter:not(.ch-open) .ch-body-wrap{{display:none}}
+html[data-density="skim"] .ch-toggle-btn{{display:inline-flex;align-items:center;gap:4px}}
+.pb-timeline{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}}
+.pb-timeline:has(.pb-tl-node:nth-child(5)){{display:flex;align-items:stretch;gap:6px;overflow-x:auto}}
+.pb-tl-arrow{{display:flex;align-items:center;color:var(--acc);font-size:18px;font-weight:800;flex-shrink:0}}
+.pb-tl-node{{flex:1;min-width:160px;background:var(--surface);border:1px solid var(--bd);border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:4px}}
+.pb-tl-num{{width:22px;height:22px;border-radius:999px;background:var(--acc);color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center}}
+.pb-tl-ph{{font-size:12.5px;font-weight:800;color:var(--ink)}}
+.pb-tl-obj{{font-size:12px;color:var(--ink2);line-height:1.45}}
+.pb-tl-bud{{margin-top:auto;font-size:11px;font-weight:650;color:var(--ok);background:var(--ok-soft);padding:3px 8px;border-radius:6px;align-self:flex-start;white-space:normal;word-break:break-word;line-height:1.35}}
+.ai-vis-card{{margin:16px 0 22px;background:var(--surface);border:1px solid var(--bd);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}}
+.ai-vis-media{{position:relative;width:100%;height:auto;background:#ffffff;border-bottom:1px solid var(--bd);overflow:hidden}}
+.ai-vis-media img{{width:100%;height:auto;display:block;cursor:zoom-in}}
+.ai-vis-cap{{padding:14px 18px;display:grid;gap:6px}}
+.ai-vis-hd{{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;color:var(--ink)}}
+.ai-vis-badge{{font-size:10.5px;font-weight:800;letter-spacing:.05em;padding:2px 8px;border-radius:999px;background:var(--acc-soft);color:var(--acc)}}
+.ai-vis-tools{{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}}
+.ai-vis-btn,.ai-vis-dl{{padding:4px 10px;border-radius:8px;border:1px solid var(--bd2);background:var(--surface2);color:var(--ink2);font-size:11.5px;font-weight:650;text-decoration:none;white-space:nowrap;cursor:pointer;line-height:1.4;font-family:inherit}}
+.ai-vis-btn:hover,.ai-vis-dl:hover{{border-color:var(--acc);color:var(--acc)}}
+#img-lightbox{{position:fixed;inset:0;z-index:300;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(10,12,16,.86);backdrop-filter:blur(4px);cursor:zoom-out}}
+#img-lightbox.open{{display:flex}}
+#img-lightbox img{{max-width:96vw;max-height:92vh;width:auto;height:auto;border-radius:10px;box-shadow:0 24px 64px rgba(0,0,0,.5);background:#fff}}
+#img-lightbox .lb-close{{position:fixed;top:16px;right:20px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.78);color:#fff;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;cursor:pointer}}
+.ai-vis-cap p{{margin:0;font-size:13px;color:var(--ink2);line-height:1.55}}
+.ai-vis-tags{{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}}
+.ai-vis-tag{{padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:650;background:var(--surface2);border:1px solid var(--bd);color:var(--ink)}}
+.pb-dur-box,.pb-prob-box{{background:var(--surface);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;margin-bottom:12px}}
+.pb-dur-hd{{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:8px}}
+.pb-dur-leg,.pb-prob-leg{{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2)}}
+.pb-dur-leg i,.pb-prob-leg i{{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:middle}}
+.pb-dur-leg i.ok,.dur-seg.ok{{background:var(--ok)}}.pb-dur-leg i.warn,.dur-seg.warn{{background:var(--warn)}}.pb-dur-leg i.bad,.dur-seg.bad{{background:var(--bad)}}
+.pb-dur-bar,.pb-prob-bar{{display:flex;height:22px;border-radius:8px;overflow:hidden;background:var(--surface2);gap:1px}}
+.dur-seg,.prob-seg{{display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}}
+.sc-a{{background:var(--ok)}}.sc-b{{background:var(--acc)}}.sc-c{{background:var(--bad)}}
+.pb-prob-leg{{margin-top:8px}}
+.ew-wrap{{margin-top:14px}}
+.ew-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}}
+.ew-card{{background:var(--surface);border:1px solid var(--bd);border-left:4px solid var(--bad);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:7px;font-size:12.5px;line-height:1.5}}
+.ew-sig{{display:flex;align-items:flex-start;gap:7px;color:var(--ink)}}
+.ew-dot{{width:8px;height:8px;border-radius:50%;background:var(--bad);margin-top:5px;flex-shrink:0}}
+.ew-thr{{background:var(--bad-soft);color:var(--bad);border-radius:8px;padding:5px 8px;font-size:12px;font-weight:650}}
+.ew-thr span{{display:inline-block;margin-right:6px;font-size:10.5px;font-weight:800;text-transform:uppercase;opacity:.85}}
+.ew-act{{color:var(--ink2)}}
+.kf-compact{{display:grid;gap:8px;margin-bottom:14px}}
+.kf-pill-row{{display:flex;align-items:baseline;gap:10px;padding:9px 14px;background:var(--surface);border:1px solid var(--bd);border-radius:10px;font-size:13.5px;line-height:1.5}}
+.kf-line{{color:var(--ink);min-width:0}}.kf-d{{color:var(--ink2)}}
+.pf-t{{white-space:nowrap;color:var(--warn)}}
+@media(max-width:980px){{.bluf-grid,.pb-st-cols{{grid-template-columns:1fr}}.vm-flow{{grid-template-columns:1fr}}.vm-arrow{{display:none}}.pb-timeline:has(.pb-tl-node:nth-child(5)){{flex-direction:column}}.pb-tl-arrow{{display:none}}}}
+@media print{{#read-progress,.toc,.rpt-actions,.ev-filter,#cite-pop,.ch-toggle-btn,.ai-vis-tools,#img-lightbox{{display:none!important}}.ch-body-wrap{{display:block!important}}.shell{{display:block;max-width:100%;padding:0}}body{{background:#fff;color:#000}}.hero,.bluf-card,.vm-wrap,.pb-phase,.pb-stress,.pb-ws,.pb-sc,.ew-card,.h-card,.pf-card,.rec-card,.panel,.chart-card{{break-inside:avoid;box-shadow:none}}details.rev-acc,details.calc-acc{{display:block}}}}
 </style>
 </head>
 <body>
@@ -969,12 +1227,18 @@ tr.ev-flash{{animation:evflash 2s ease}}
       <div class="hero-title-sub">{_esc(rpt_title)} · {_esc(_clean_reader_label(rpt_sub))}</div>
       {hero_sum_html}
       <div class="rpt-actions">
+        <div class="density-seg" role="group" aria-label="阅读模式">
+          <button type="button" class="dseg-btn{' on' if default_density == 'skim' else ''}" id="btn-mode-skim" data-density="skim">⚡ 3 分钟速览</button>
+          <button type="button" class="dseg-btn{' on' if default_density == 'full' else ''}" id="btn-mode-full" data-density="full">📖 完整精读</button>
+        </div>
         <button type="button" class="rbtn" id="btn-copy-md">📋 复制 Markdown 汇报版</button>
         <button type="button" class="rbtn" id="btn-theme-toggle">🌓 切换明暗主题</button>
         <button type="button" class="rbtn" id="btn-print-pdf">🖨 打印 / 导出 PDF</button>
       </div>
     </header>
     {bluf_html}
+    {visual_map_html}
+    {hero_visual_html}
     <div class="kpis">
       <div class="kpi"><div class="k">综合可信度评分</div><div class="v acc">{ev_eval['fitness_score']}</div></div>
       <div class="kpi"><div class="k">一手实证 / 总来源</div><div class="v">{verified_t1_n} / {ev_eval['evidence_total']}</div></div>
@@ -982,9 +1246,9 @@ tr.ev-flash{{animation:evflash 2s ease}}
       <div class="kpi"><div class="k">议题（深挖 / 放弃）</div><div class="v">{sum(1 for d in dirs if d.get('status')=='deep_dive')} / {sum(1 for d in dirs if d.get('status')=='pruned')}</div></div>
       <div class="kpi"><div class="k">独立质疑 / 修正</div><div class="v">{ev_eval['red_team_runs']} / {ev_eval['revisions_count']}</div></div>
     </div>
+    {quant_sec_html}
     {exec_sec_html}
     {chapters_html}
-    {quant_sec_html}
     {playbook_sec_html}
     <div class="app-divider"><span>研究复核与资料溯源附录</span><small>供查验原始依据、核验过程与议题取舍，正文核心结论已在上方完整呈现</small></div>
     {hyp_sec_html}
@@ -994,6 +1258,7 @@ tr.ev-flash{{animation:evflash 2s ease}}
   </main>
 </div>
 <div id="cite-pop" role="tooltip"></div>
+<div id="img-lightbox" role="dialog" aria-modal="true" aria-label="信息图全屏预览"><button type="button" class="lb-close" id="lb-close">✕ 关闭 (Esc)</button><img id="lb-img" alt=""></div>
 <script>
 (() => {{
   const MD = {md_export_json};
@@ -1017,6 +1282,38 @@ tr.ev-flash{{animation:evflash 2s ease}}
   }});
   const pb = document.getElementById('btn-print-pdf');
   if (pb) pb.addEventListener('click', () => window.print());
+
+  const bSkim = document.getElementById('btn-mode-skim');
+  const bFull = document.getElementById('btn-mode-full');
+  const setDensity = (mode) => {{
+    const m = mode === 'full' ? 'full' : 'skim';
+    document.documentElement.dataset.density = m;
+    if (bSkim) bSkim.classList.toggle('on', m === 'skim');
+    if (bFull) bFull.classList.toggle('on', m === 'full');
+    try {{ localStorage.setItem('rpt_density', m); }} catch (_) {{}}
+  }};
+  try {{
+    const qMode = new URLSearchParams(location.search).get('mode');
+    const savedD = localStorage.getItem('rpt_density');
+    if (qMode === 'full' || qMode === 'skim') setDensity(qMode);
+    else if (savedD === 'full' || savedD === 'skim') setDensity(savedD);
+  }} catch (_) {{}}
+  if (bSkim) bSkim.addEventListener('click', () => setDensity('skim'));
+  if (bFull) bFull.addEventListener('click', () => setDensity('full'));
+  document.querySelectorAll('[data-ch-toggle]').forEach((btn) => {{
+    btn.addEventListener('click', () => {{
+      const ch = btn.closest('.chapter');
+      if (!ch) return;
+      const open = ch.classList.toggle('ch-open');
+      if (!btn.dataset.lblClosed) btn.dataset.lblClosed = btn.textContent;
+      btn.textContent = open ? '收起本章精读 ▴' : btn.dataset.lblClosed;
+    }});
+  }});
+  document.addEventListener('keydown', (e) => {{
+    const tag = (e.target && e.target.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'd' || e.key === 'D') setDensity(document.documentElement.dataset.density === 'skim' ? 'full' : 'skim');
+  }});
 
   const prog = document.getElementById('read-progress');
   const onScroll = () => {{
@@ -1093,6 +1390,8 @@ tr.ev-flash{{animation:evflash 2s ease}}
   document.addEventListener('click', (ev) => {{
     const a = ev.target && ev.target.closest ? ev.target.closest('a.cite[data-eid]') : null;
     if (!a) return;
+    const evAcc = document.getElementById('acc-ev');
+    if (evAcc && !evAcc.open) evAcc.open = true;
     const target = document.getElementById('ev-' + a.dataset.eid);
     if (!target) return;
     if (target.style.display === 'none') {{
@@ -1105,5 +1404,29 @@ tr.ev-flash{{animation:evflash 2s ease}}
     void target.offsetWidth;
     target.classList.add('ev-flash');
   }});
+
+  const lb = document.getElementById('img-lightbox');
+  const lbImg = document.getElementById('lb-img');
+  const lbClose = document.getElementById('lb-close');
+  const closeLb = () => {{ if (lb) lb.classList.remove('open'); }};
+  const openLb = (im) => {{
+    if (!lb || !lbImg || !im) return;
+    lbImg.src = im.currentSrc || im.src;
+    lbImg.alt = im.alt || '';
+    lb.classList.add('open');
+  }};
+  document.querySelectorAll('img[data-zoomable="1"]').forEach((im) => {{
+    im.addEventListener('click', () => openLb(im));
+  }});
+  document.querySelectorAll('[data-zoom-trigger="1"]').forEach((btn) => {{
+    btn.addEventListener('click', () => {{
+      const card = btn.closest('.ai-vis-card');
+      const im = card ? card.querySelector('img[data-zoomable="1"]') : null;
+      openLb(im);
+    }});
+  }});
+  if (lb) lb.addEventListener('click', (e) => {{ if (e.target === lb) closeLb(); }});
+  if (lbClose) lbClose.addEventListener('click', closeLb);
+  document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') closeLb(); }});
 }})();
 </script></body></html>"""

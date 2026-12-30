@@ -64,9 +64,10 @@ img_stub = _StubBridge()
 import artifact_studio  # noqa: E402
 import hub_studio  # noqa: E402  # noqa: E402  0.24.0 交付物工坊（直线折线图/柱状图/饼图/Excel/HTML 报表）
 import research_engine  # noqa: E402  0.47.0 深度调研自进化引擎（ResearchBrain / MCTS-UCT / Reviewer #2 / RSI / 沙盒验算）
+import research_library  # noqa: E402  0.58.0 报告书架 / 哨兵雷达 / 调研模板
 import run_manager  # noqa: E402  0.53.0 持久化运行管理器（Session ≠ Run ≠ Brain）
 
-VERSION = "0.57.0"
+VERSION = "0.58.0"
 
 _FRONTEND_UI_DESIGN_SKILL = (
     "\n【前端设计规范（Frontend UI Design Skill）】生成 kind=\"html\" 的网页、报告或看板时必须遵守："
@@ -8078,6 +8079,11 @@ def handle_get(handler, p, qs):
         return _send_json(handler, research_engine.get_genome_overview(_research_dir()))
     if p == "/api/ext/research/runs":
         return _send_json(handler, {"ok": True, "runs": research_engine.list_runs(_research_dir(), limit=int(q("limit", 20) or 20))})
+    _lib_get = research_library.dispatch_get(p, q, research_dir=_research_dir(), artifact_dir=_artifact_dir(), active_runs=_RUN_MANAGER.list_active(recent_sec=300.0))
+    if _lib_get is not None:
+        if p == "/api/ext/research/radar/list":
+            __import__("research_radar").ensure_scheduler_started(_research_dir, lambda: _RUN_MANAGER.list_active(recent_sec=300.0), _editor_llm_call)
+        return _send_binary(handler, _lib_get[2], _lib_get[1])
     if p == "/api/ext/ai/active":
         cli_f = str(q("client_id", "") or "").strip()
         rows = _RUN_MANAGER.list_active(client_id=cli_f, recent_sec=600.0)
@@ -8474,6 +8480,9 @@ def handle_post(handler, p, body):
         return _send_json(handler, res_f)
     if p == "/api/ext/research/genome/rollback":
         return _send_json(handler, research_engine.rollback_genome(_research_dir(), int(body.get("version") or 0)))
+    _lib_post = research_library.dispatch_post(p, body, research_dir=_research_dir(), artifact_dir=_artifact_dir(), cfg=CFG, create_artifact_fn=lambda **kw: artifact_studio.create_artifact(store_dir=_artifact_dir(), **kw), llm_call_fn=_editor_llm_call, fallback_image_fn=None, active_runs=_RUN_MANAGER.list_active(recent_sec=300.0))
+    if _lib_post is not None:
+        return _send_json(handler, _lib_post[1], code=_lib_post[0])
     if p == "/api/ext/config":
         if not isinstance(body, dict):
             return _send_json(handler, {"ok": False, "error": "body must be object"}, code=400)

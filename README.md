@@ -44,7 +44,33 @@ Most browser agents look impressive in a demo and get throttled, banned, or stuc
 
 ## 📸 Screenshots
 
-### Deep Research Engine & Live Cognitive Instrument (`v0.55.0`)
+### Deep Research Engine, 16-Source Connectors, Sentinel Radar & Infographics (`v0.58.0`)
+
+> **[🌐 Open the Live Demo Showcase (interactive sample report + crisp infographics)](docs/demo/index.html)**
+
+- **16 Free Native Sources + Rich-Media Readers (pure Python stdlib)**: Built-in `bing`, `duckduckgo`, `baidu`, `bing_news`, `google_news`, `bilibili`, `v2ex`, `hn`, `github`, `sec`, `eastmoney` (live quotes/PE/market cap), `crossref`, `pubmed`, `arxiv`, `wiki`, plus 7 concurrent packs (`multi`, `news`, `academic`, `finance`, `tech`, `cn`, `social`). Automatically extracts **V2EX threads + replies**, **Bilibili metadata + hot comments**, and **YouTube metadata + captions**, with optional zero-coupling fallback to a local `agent-reach` CLI.
+- **Declarative Research Profiles (`profiles/*.json`)**: 5 built-in JSON templates (default, business strategy, tech architecture, consumer brand, equity/company diligence) — clone and edit directly in the workbench with instant hot-reload.
+- **Sentinel Radar (Horizon-style Continuous Monitoring)**: Convert any report's early-warning redlines into scheduled monitors with URL deduplication, `0–10` relevance scoring, and automatic alerts to **Feishu / WeCom / DingTalk / generic Webhook**.
+- **High-Density One-Pager Infographics**: Plug in any OpenAI-compatible `/v1/images/generations` endpoint (`image_api_url` / `image_model` / `image_api_key`) to embed full-bleed white-canvas Chinese/bilingual infographics with lightbox zoom and one-click download.
+- **Standard MCP Server (`stdio`, zero extra deps)**: Drop straight into Claude Code, Cursor, Windsurf, or OpenClaw:
+
+```json
+{
+  "mcpServers": {
+    "replaypilot-research": {
+      "command": "python",
+      "args": ["server/research_mcp.py"]
+    }
+  }
+}
+```
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/demo/assets/demo-onepager.png" alt="One-pager quantitative comparison infographic" width="100%"></td>
+    <td width="50%"><img src="docs/demo/assets/demo-blueprint.png" alt="Execution roadmap and moat rating infographic" width="100%"></td>
+  </tr>
+</table>
 
 <table>
   <tr>

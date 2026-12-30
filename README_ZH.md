@@ -44,7 +44,33 @@
 
 ## 📸 界面实拍
 
-### 深度调研引擎与实时认知作战台（`v0.55.0`）
+### 深度调研引擎、16 源采集、哨兵雷达与信息图（`v0.58.0`）
+
+> **[🌐 打开在线 Live Demo 展示页（完整交互式报告 + 高清信息图样例）](docs/demo/index.html)**
+
+- **16 源并发采集 + 富媒体深读（纯标准库，免登录开箱即用）**：内置 `bing`、`duckduckgo`、`baidu`、`bing_news`、`google_news`、`bilibili`、`v2ex`、`hn`、`github`、`sec`、`eastmoney`（实时股价/PE/市值）、`crossref`、`pubmed`、`arxiv`、`wiki` 及 7 套并发聚合包（`multi` / `news` / `academic` / `finance` / `tech` / `cn` / `social`）。支持 **V2EX 帖子+回复**、**B站详情+热评**、**YouTube 元数据+字幕** 提取，并可选零耦合桥接本机 `agent-reach` CLI。
+- **可插拔调研模板（`profiles/*.json`）**：内置 5 套 JSON 模板（通用认知、商业战略、技术架构、消费品/电商、财报/投资尽调），可在工作台在线复制/编辑，保存即热生效。
+- **哨兵预警雷达（Horizon 风格持续盯盘）**：把报告里的「早期预警红线」一键转为定时巡检哨兵，URL 自动去重 + `0–10` 分研判，触发红线自动推送到 **飞书 / 企业微信 / 钉钉 / 通用 Webhook**。
+- **高信息密度中文一图流信息图**：配置任意 OpenAI 兼容 `/v1/images/generations` 接口（`image_api_url` / `image_model` / `image_api_key`），一键生成纯白底大字数值卡与落地架构图，支持全屏灯箱放大与高清下载。
+- **标准 MCP Server（零依赖 `stdio` 协议）**：一键挂载进 Claude Code / Cursor / Windsurf / OpenClaw：
+
+```json
+{
+  "mcpServers": {
+    "replaypilot-research": {
+      "command": "python",
+      "args": ["server/research_mcp.py"]
+    }
+  }
+}
+```
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/demo/assets/demo-onepager.png" alt="核心算账对比与三大真相信息图" width="100%"></td>
+    <td width="50%"><img src="docs/demo/assets/demo-blueprint.png" alt="三阶段落地架构与护城河评级信息图" width="100%"></td>
+  </tr>
+</table>
 
 <table>
   <tr>

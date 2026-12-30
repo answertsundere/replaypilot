@@ -1,0 +1,22 @@
+{
+  "id": "tech-architecture",
+  "name": "技术选型与架构评估",
+  "tagline": "对比开源/商用框架、真实基准、显存/延迟天花板与落地 TCO",
+  "match_keywords": ["架构", "选型", "推理", "GPU", "4090", "5090", "MoE", "Agent", "开源", "GitHub", "MCP", "延迟", "吞吐", "TCO", "vLLM", "SGLang", "benchmark", "API", "部署", "代码", "工程", "插件"],
+  "preferred_search_packs": ["tech", "academic", "multi"],
+  "core_dimensions": [
+    "官方文档与真实生产基准差异（Bench vs Prod）",
+    "核心约束（显存/带宽/并发/上下文/反爬）",
+    "开源许可、生态活跃度与真实 GitHub Issues 踩坑",
+    "自建部署 vs 商用 API 的月度 TCO 与回本周期",
+    "最小可运行 PoC 与生产灰度回滚方案"
+  ],
+  "red_team_focus": [
+    "严防把厂商宣传的实验室峰值吞吐当生产稳态指标",
+    "检索 GitHub Issues、HN 与 V2EX 的真实报错与退化复盘",
+    "核查开源协议是否禁止商用或存在隐性按量收费"
+  ],
+  "editorial_rubric": "面向技术总监与主程：直接给选型结论、性能/成本对比矩阵、3 个最容易踩的工程暗坑和推荐配置清单。",
+  "calc_focus": "精确核算显存/资源占用、并发吞吐、月度总拥有成本（含折旧/电费/维护）与盈亏平衡调用量。",
+  "builtin": true
+}

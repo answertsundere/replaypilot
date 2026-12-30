@@ -68,6 +68,14 @@ DEFAULT_BROWSER_FIRST_HOSTS = [
     "arena.ai",
     "chat.openai.com",
     "claude.ai",
+    "www.bls.gov",
+    "www.gartner.com",
+    "www.bcg.com",
+    "www.pwc.com",
+    "www.spglobal.com",
+    "www.weforum.org",
+    "www.businesswire.com",
+    "static.cninfo.com.cn",
 ]
 
 DEFAULT_GENOME: dict[str, Any] = {
@@ -272,12 +280,20 @@ def rollback_genome(store_dir: str, version: int) -> dict[str, Any]:
 # ResearchBrain lifecycle
 # ---------------------------------------------------------------------------
 
-def new_brain(run_id: str, goal: str = "", budget_min: int = 15, genome_version: int = 1) -> dict[str, Any]:
+def new_brain(run_id: str, goal: str = "", budget_min: int = 15, genome_version: int = 1, profile_id: str = "") -> dict[str, Any]:
     rid = _safe_id(run_id)
     now = _now_iso()
+    pid = str(profile_id or "").strip().lower()
+    if not pid:
+        try:
+            import research_profiles as _rp
+            pid = _rp.match_profile(goal).get("id") or "default"
+        except Exception:
+            pid = "default"
     return {
         "run_id": rid,
         "goal": str(goal or "")[:2000],
+        "profile_id": pid,
         "budget_min": max(1, int(budget_min or 15)),
         "genome_version": int(genome_version or 1),
         "created_at": now,

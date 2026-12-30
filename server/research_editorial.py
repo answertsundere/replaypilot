@@ -45,6 +45,23 @@ def _safe_num_val(v: Any) -> float | int | None:
         return None
 
 
+_MIXED_UNIT_PAT = re.compile(r"独立单位|不同单位|各指标|混合单位|多量纲", re.I)
+_LABEL_UNIT_RE = re.compile(r"[（(]\s*([\$￥¥%]|USD|RMB|CNY|万元|亿元|元|美元|倍|小时|时|天|周|月|年|人|点|次|x|X|GB|TB|ms|s|K|M|B)\s*[）)]")
+
+
+def _norm_unit_tok(tok: str) -> str:
+    t = str(tok or "").strip()
+    if t in ("$", "美元", "USD"):
+        return "USD"
+    if t in ("￥", "¥", "元", "RMB", "CNY"):
+        return "CNY"
+    if t in ("时", "小时"):
+        return "HR"
+    if t in ("倍", "x", "X"):
+        return "MULT"
+    return t.upper()
+
+
 def _sanitize_chart_spec(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
@@ -52,8 +69,15 @@ def _sanitize_chart_spec(raw: Any) -> dict[str, Any] | None:
     if kind not in ("line", "bar"):
         kind = "bar"
     title = str(raw.get("title") or "").strip()[:100]
-    labels = [str(x)[:28] for x in (raw.get("labels") or []) if x is not None][:24]
+    unit = str(raw.get("unit") or "").strip()[:24]
+    labels = [str(x)[:32] for x in (raw.get("labels") or []) if x is not None][:24]
     if not title or len(labels) < 2:
+        return None
+    # Reject explicit mixed-unit labels or subtitles
+    if _MIXED_UNIT_PAT.search(unit):
+        return None
+    lbl_units = {_norm_unit_tok(u) for lbl in labels for u in _LABEL_UNIT_RE.findall(lbl)}
+    if len(lbl_units) >= 2:
         return None
     clean_series = []
     for s in (raw.get("series") or [])[:4]:
@@ -70,11 +94,16 @@ def _sanitize_chart_spec(raw: Any) -> dict[str, Any] | None:
         })
     if not clean_series:
         return None
+    # Reject bar charts where extreme dynamic range crushes smaller bars to zero (>250x)
+    if kind == "bar":
+        pos = [abs(float(v)) for s in clean_series for v in s["values"] if v is not None and v != 0]
+        if len(pos) >= 3 and (max(pos) / max(min(pos), 1e-12)) > 250.0:
+            return None
     return {
         "kind": kind,
         "title": title,
         "subtitle": str(raw.get("subtitle") or "")[:140],
-        "unit": str(raw.get("unit") or "")[:16],
+        "unit": unit[:16],
         "labels": labels,
         "series": clean_series,
     }
@@ -379,23 +408,33 @@ def _rescue_chapter_from_prose(raw_text: str, cluster: dict[str, Any] | None = N
 def _trim_to_boundary(text: str, max_len: int = 180) -> str:
     """Trim cleanly on sentence/punctuation boundary without cutting words or leaving open brackets."""
     s = str(text or "").strip()
+    if not s:
+        return ""
     if len(s) <= max_len:
-        return s
+        out = s
+        for op, cl in (("（", "）"), ("(", ")"), ("【", "】"), ("「", "」"), ("『", "』")):
+            if out.count(op) > out.count(cl):
+                idx_op = out.rfind(op)
+                if idx_op > 6:
+                    out = out[:idx_op].rstrip("、，, ；;—-:：")
+        return out
     cut = s[:max_len]
-    for sep in ("。", "；", "！", "？", ".", "，", " "):
+    out = ""
+    for sep in ("。", "！", "？", "；", ".", "!", "?", "，", " "):
         idx = cut.rfind(sep)
-        if idx >= int(max_len * 0.55):
-            out = cut[:idx + (1 if sep in "。！？." else 0)].strip()
+        if idx >= int(max_len * 0.45):
+            out = cut[:idx + (1 if sep in "。！？.!?" else 0)].strip()
             break
-    else:
+    if not out:
         out = cut.rstrip("（(【[「『—-、，, ")
-    # Balance unclosed Chinese/ASCII parentheses if any
-    for op, cl in (("（", "）"), ("(", ")"), ("【", "】"), ("「", "」")):
+    # Strip any trailing unclosed parenthetical or quote fragment
+    out = re.sub(r"[（(\[【「『][^）)\]】」』]*$", "", out).rstrip("、，, ；;—-:：")
+    for op, cl in (("（", "）"), ("(", ")"), ("【", "】"), ("「", "」"), ("『", "』")):
         if out.count(op) > out.count(cl):
             idx_op = out.rfind(op)
-            if idx_op > 12:
-                out = out[:idx_op].rstrip("、，, ；;—-")
-    return out + ("" if out.endswith(("。", "！", "？", ".")) else "…")
+            if idx_op > 6:
+                out = out[:idx_op].rstrip("、，, ；;—-:：")
+    return out + ("" if not out or out.endswith(("。", "！", "？", ".", "!", "?", "…")) else "…")
 
 
 def clean_thesis_text(text: Any) -> str:
@@ -629,6 +668,12 @@ def synthesize_executive_brief(
     picked_evs = _balanced_evidence_sample(brain, max_total=40)
 
     lines = [f"研究目标：{goal[:1200]}"]
+    try:
+        import research_profiles as _rp
+        _prof = _rp.match_profile(goal, str(brain.get("profile_id") or ""))
+        lines.append("\n" + _rp.format_profile_guidance(_prof))
+    except Exception:
+        pass
     lines.append("\n### 活跃一级议题清单（供编排互不重叠的 chapter_plan）")
     for d in l1_dirs[:14]:
         did = str(d.get("id") or "")
@@ -649,38 +694,44 @@ def synthesize_executive_brief(
         lines.append(f"- [{e.get('id')}|{e.get('direction_id') or '-'}|{e.get('tier')}] {str(e.get('claim') or '')[:200]}")
 
     if calcs:
-        lines.append("\n### 定量验算记录（必须同时看 result 和 stdout）")
-        for c in calcs[-6:]:
+        lines.append("\n### 定量验算记录（必须同时看 result 和 stdout；最终修正版为全篇唯一权威口径！）")
+        for idx_c, c in enumerate(calcs[-6:]):
+            is_last = (idx_c == len(calcs[-6:]) - 1)
+            tag_c = "【最终权威定量口径（最新一轮修正版：大标题、30秒拍板卡、对比表、章节正文与方案必须 100% 与此口径一致，严禁混用更早版本旧数字！）】" if is_last else "【历史迭代参考（若与最终版冲突，一律以最终版为准）】"
             res_txt = ""
             if c.get("result") is not None:
                 try:
-                    res_txt = json.dumps(c.get("result"), ensure_ascii=False)[:480]
+                    res_txt = json.dumps(c.get("result"), ensure_ascii=False)[:620 if is_last else 360]
                 except Exception:
-                    res_txt = str(c.get("result"))[:480]
-            out_txt = str(c.get("stdout") or "").strip()[:380]
+                    res_txt = str(c.get("result"))[:620 if is_last else 360]
+            out_txt = str(c.get("stdout") or "").strip()[:380 if is_last else 220]
             lines.append(
-                f"- {str(c.get('label') or '验算')[:70]}\n"
+                f"- {tag_c} {str(c.get('label') or '验算')[:70]}\n"
                 + (f"  result: {res_txt}\n" if res_txt else "")
                 + (f"  stdout: {out_txt}\n" if out_txt else "")
             )
 
     sys_msg = (
-        "你是面向企业管理者与非技术读者的顶级商业研究总编。请基于材料输出一份结构严谨、通俗易读、前后完全一致的**总编简报 JSON**。\n"
-        "核心铁律：\n"
-        "1. **大标题必须与导语结论 100% 同向**（绝不能标题写『冲击企业盘』而导语写『企业盘稳固』！）。\n"
-        "2. **canonical_facts（全篇统一事实红线）**：列出 3~6 条唯一采用的口径，明确指出哪些有争议/被证伪的数据禁止在后文当正面铁证引用！\n"
-        "3. **chapter_plan（互不重叠的分章大纲）**：规划 4~5 章。**同一个核心事件只能归入一章讲透，禁止多章反复复读！** 毫无关系的领域（如供应链安全 vs 品牌危机）必须分开独立成章！\n"
-        "4. **全人话写作**：首次出现英文缩写或专业术语时附简洁中文说明（例如：OpenRouter（多模型聚合平台））。禁止出现 UCT、MCTS、T1/T2、红队第N轮、本波次、研究大脑、销项、deep_dive 等内部术语。\n"
-        "5. executive_summary 写 2~3 个干净短段落数组（每段 2~3 句）；charts 最多 3 张，只用真实定量数字；禁止把不相关的假设 H1/H2/H3 串成折线图。\n"
-        "6. 严禁编造任何未出现在证据中的数字、日期或引用 ID！严格只输出一个合法 JSON 对象：\n"
-        '{"headline":"45字内锋利且与正文同向的总结论",'
-        '"executive_summary":["第1段：核心结论","第2段：关键数据与反共识发现","第3段：主要不确定性与行动重点"],'
+        "你是面向企业管理者与非技术读者的顶级商业研究总编。请基于材料输出一份**高密度、零重复、前后 100% 一致**的**总编简报 JSON**。\n"
+        "核心铁律（MECE 单次归位 · Zero-Repetition）：\n"
+        "1. **大标题必须与最终权威定量口径 100% 同向**（绝不能标题写『高53%』而最新算账表写『低15%』！）。\n"
+        "2. **canonical_facts（全篇统一事实红线）**：列出 3~6 条唯一采用的口径，明确指出哪些有争议/被证伪的数据或旧版算账禁止在后文引用！\n"
+        "3. **chapter_plan（严禁复读的独占分工）**：规划 4~5 章。**每个核心案例/公司/研究（如 Midjourney、Klarna、Ford、Uber、胖东来）只能分配给唯一 1 个章节的 `exclusive_cases`，严禁跨章反复讲同一个案例！**\n"
+        "4. **电报式极简压缩**：\n"
+        "   - `executive_summary` 最多 1~2 句（≤120 字），不要写长段落复读；\n"
+        "   - `key_findings` 最多 4 条，每条 `detail` ≤65 字（一句话 + 一个硬数字）；\n"
+        "   - `pitfalls` 最多 3 条，每条 `why` ≤75 字、`fix` ≤55 字（短促对比，禁止写小作文）。\n"
+        "5. **全人话写作**：首次出现英文缩写附中文说明。禁止出现 UCT、MCTS、T1/T2、红队第N轮、本波次、研究大脑、销项、deep_dive 等内部术语。\n"
+        "6. **charts 输出 3~5 张单一物理单位/量纲的高密度图表**（严禁把美元/百分比/倍数/小时混画在同一根 Y 轴！不同量纲的指标放表格/预警卡）。禁止把不相关的假设 H1/H2/H3 串成折线图。\n"
+        "7. 严禁编造未出现在证据中的数字、日期或引用 ID！严格只输出一个合法 JSON 对象：\n"
+        '{"headline":"42字内锋利且与正文同向的总结论",'
+        '"executive_summary":["1-2句总纲（≤120字）"],'
         '"canonical_facts":["【口径名】唯一采用事实；禁止把某不可靠数字当正面事实引用"],'
-        '"chapter_plan":[{"kicker":"2-6字板块名","title":"结论型章标题","focus":"本章独占主题边界（其他章勿重复）","dir_ids":["D1","D5"]}],'
-        '"key_findings":[{"tag":"主题标签","title":"一句话结论","detail":"2句通俗解释与数字[E#]"}],'
-        '"recommendation":{"title":"推荐方案标题","summary":"推荐理由","steps":["步骤1","步骤2","步骤3"]},'
+        '"chapter_plan":[{"kicker":"2-6字板块名","title":"结论型章标题","focus":"本章独占主题边界（其他章勿重复）","exclusive_cases":["唯一归属本章的核心案例"],"dir_ids":["D1","D5"]}],'
+        '"key_findings":[{"tag":"主题标签","title":"一句话结论","detail":"≤65字：硬数字+核心结论[E#]"}],'
+        '"recommendation":{"title":"推荐方案标题","summary":"≤60字推荐理由","steps":["步骤1","步骤2","步骤3"]},'
         '"decision_matrix":{"title":"核心对比矩阵","columns":["维度","方案A","方案B"],"rows":[["行1","值A","值B"]]},'
-        '"pitfalls":[{"title":"误区标题","why":"原因与证据[E#]","fix":"规避动作"}],'
+        '"pitfalls":[{"title":"误区标题","why":"≤75字：原因与证据[E#]","fix":"≤55字：规避动作"}],'
         '"charts":[{"kind":"bar|line","title":"图标题","subtitle":"口径","unit":"单位","labels":["A","B"],"series":[{"name":"系列1","values":[10,20]}]}]}'
     )
     msgs = [
@@ -718,6 +769,7 @@ def synthesize_executive_brief(
                 "kicker": str(cp.get("kicker") or "专题解读").strip()[:28],
                 "title": str(cp.get("title") or "").strip()[:90],
                 "focus": str(cp.get("focus") or "").strip()[:200],
+                "exclusive_cases": [str(x).strip()[:40] for x in (cp.get("exclusive_cases") or []) if str(x).strip()][:8],
                 "dir_ids": [str(x).strip() for x in (cp.get("dir_ids") or []) if str(x).strip()][:8],
             })
 
@@ -756,7 +808,7 @@ def synthesize_executive_brief(
             })
 
     charts = []
-    for ch in (parsed.get("charts") or [])[:3]:
+    for ch in (parsed.get("charts") or [])[:5]:
         spec = _sanitize_chart_spec(ch)
         if spec:
             charts.append(spec)
@@ -838,6 +890,7 @@ def _build_chapter_clusters(brain: dict[str, Any], brief: dict[str, Any] | None 
                 "kicker": str(cp.get("kicker") or "专题解读"),
                 "title": str(cp.get("title") or ""),
                 "focus": str(cp.get("focus") or ""),
+                "exclusive_cases": list(cp.get("exclusive_cases") or []),
                 "dirs": c_dirs,
                 "roots": set(c_roots),
                 "evs": c_evs,
@@ -965,20 +1018,20 @@ def synthesize_report_chapters(
     all_chapters: list[dict[str, Any]] = []
 
     sys_msg = (
-        "你是面向企业管理者与普通读者的顶级中文商业专栏主笔（参考《经济学人》/ 晚点 LatePost 的清晰文风）。"
-        "请只根据给出的【本章独占专题】一手资料，写出**结构清楚、读起来顺畅、零机器腔**的 1 章 JSON。\n"
+        "你是面向企业管理者的顶级商业专栏主笔（《经济学人》× 麦肯锡极简风格）。"
+        "请只根据【本章独占专题】一手资料，写出**零废话、零复读、高信息密度**的 1 章 JSON。\n"
         "写作铁律：\n"
-        "1. 叙述顺序：**发生了什么（背景）→ 真实数据怎么说（依据）→ 反直觉的深层原因（洞察）→ 对读者的启发（建议）**。\n"
-        "2. 段落纪律：每章 2~3 个小节（subsections），每节 2~3 个短自然段，**每段 2~4 句（70~150 字），严禁糊墙**。\n"
-        "3. **禁止复读机**：如果正文已经讲过某件事，**不要再把同样的话抄进 bullets**！只在确实需要列对比清单或检查项时才写 bullets，否则留空 `[]`。\n"
-        "4. **全人话 + 解释缩写**：首次出现英文缩写/术语必须加中文括号说明，例如 `OpenRouter（多模型聚合平台）`。禁止出现 `UCT`、`MCTS`、`T1/T2`、`红队第N轮`、`本波次`、`research_brain`、`deep_dive`、`hedging language` 等黑话。\n"
-        "5. **事实一致性与防张冠李戴**：严格遵守【全篇统一事实红线】；严禁混淆不同公司的财报/供应链数据；严格以资料中的年份/日期为准，绝不瞎编年份。\n"
-        "6. **引号与引用格式**：中文引语一律使用中文引号「…」或『…』，**严禁在 JSON 字符串正文内出现未转义的英文双引号 \"**；所有引用严格写成 `[E数字]`（禁止写 `[E24章节口径]`、`[Glossier]` 等畸形标签）。\n"
-        '{"kicker":"2-6字板块名","title":"结论型章标题","lead":"1-2句本章核心判断[E1]",'
-        '"subsections":[{"heading":"清晰小标题","paragraphs":["短自然段1[E1]","短自然段2[E2]"],"bullets":[]}],'
-        '"pull_quote":"一句发人深省且不违背事实红线的洞见[E2]"}'
+        "1. **严格控字（拒绝糊墙）**：严格 **2 个小节（subsections）**，每节 **1~2 个短自然段（每段 60~110 字）**，全章正文控制在 **400~650 字**！只写**新的机制、反直觉因果与可操作判断**，禁止铺陈背景废话。\n"
+        "2. **零复读纪律**：凡【前文已写完的内容与案例】或【核心定量对比矩阵】里已经讲过的数据/故事，**严禁重复展开或换词复述**（最多 6 字点一下名字）；标杆企业的完整正反拆解留给第 04 章矩阵，本章最多用半句话引它的单一数字！\n"
+        "3. **禁止 bullets 复读正文**：正文已写过的内容绝不抄进 bullets，bullets 默认留空 `[]`。\n"
+        "4. **全人话 + 解释缩写**：首次出现英文缩写加中文说明。禁止出现 `UCT`、`MCTS`、`T1/T2`、`红队第N轮`、`本波次`、`research_brain`、`deep_dive` 等黑话。\n"
+        "5. **事实一致性**：严格遵守【全篇统一事实红线】；中文引语用「…」，**严禁在 JSON 字符串正文内出现未转义英文双引号 \"**；引用严格写成 `[E数字]`。\n"
+        '{"kicker":"2-6字板块名","title":"结论型章标题","lead":"1句本章独占判断[E1]（≤55字）",'
+        '"subsections":[{"heading":"清晰小标题","paragraphs":["短自然段1（60-110字）[E1]"],"bullets":[]}],'
+        '"pull_quote":"一句高信息密度洞见[E2]（≤50字）"}'
     )
 
+    covered_summary: list[str] = []
     for c_i, cl in enumerate(clusters):
         d_desc = " / ".join(_strip_module_prefix(str(d.get("title") or ""))[:45] for d in cl["dirs"][:4])
         other_titles = [
@@ -993,9 +1046,14 @@ def synthesize_report_chapters(
             lines.append("【全篇统一事实红线（严禁违背！）】")
             for cf in canon[:6]:
                 lines.append(f"- {cf}")
+        if covered_summary:
+            lines.append("【前文已写完的内容与案例（本章严禁再次复述或换个说法重复讲！若必须关联，最多 6 字带过）】")
+            lines.extend(f"- {cs}" for cs in covered_summary)
         if other_titles:
-            lines.append("【其他章节独占范围（本章严禁重复展开！）】")
+            lines.append("【其他章节独占范围（本章严禁重复展开！标杆完整拆解留给第 04 章矩阵）】")
             lines.extend(other_titles[:5])
+        if cl.get("exclusive_cases"):
+            lines.append(f"【本章独占案例】：{', '.join(cl['exclusive_cases'])}")
         lines.append(f"\n=== 本章独占专题（第 {c_i + 1} 章）：{cl.get('title') or d_desc} ===")
         if cl.get("focus"):
             lines.append(f"写作边界：{cl['focus']}")
@@ -1059,6 +1117,8 @@ def synthesize_report_chapters(
                 pass
         if parsed_ch:
             all_chapters.append(parsed_ch)
+            ex_c = ", ".join(cl.get("exclusive_cases") or []) or str(parsed_ch.get("lead") or "")[:48]
+            covered_summary.append(f"第{c_i + 1}章已独占写完：{parsed_ch.get('title') or ''}（已覆盖案例/重点：{ex_c}）")
         elif c_i < len(fallback_chs):
             all_chapters.append(fallback_chs[c_i])
 
@@ -1109,10 +1169,17 @@ def _fallback_strategic_playbook(brain: dict[str, Any], brief: dict[str, Any] | 
     }
 
 
-def _slist(val: Any, limit: int, max_len: int = 180) -> list[str]:
+def _slist(val: Any, limit: int, max_len: int = 240) -> list[str]:
     if not isinstance(val, list):
         return []
-    return [str(x).strip()[:max_len] for x in val if str(x).strip()][:limit]
+    out = []
+    for x in val:
+        txt = _trim_to_boundary(str(x or "").strip(), max_len)
+        if txt:
+            out.append(txt)
+        if len(out) >= limit:
+            break
+    return out
 
 
 def synthesize_strategic_playbook(
@@ -1154,32 +1221,39 @@ def synthesize_strategic_playbook(
     for e in picked_evs:
         lines.append(f"- [{e.get('id')}] {_trim_to_boundary(str(e.get('claim') or ''), 160)}")
     if calcs:
-        lines.append("\n### 定量验算结果摘要")
-        for c in calcs[-4:]:
+        lines.append("\n### 定量验算结果摘要（最终修正版为全篇唯一权威口径）")
+        tail_calcs = calcs[-4:]
+        for idx_c, c in enumerate(tail_calcs):
+            is_last = (idx_c == len(tail_calcs) - 1)
+            tag_c = "【最终权威定量口径】" if is_last else "【历史迭代参考】"
             rs = ""
             if c.get("result") is not None:
                 try:
-                    rs = json.dumps(c.get("result"), ensure_ascii=False)[:320]
+                    rs = json.dumps(c.get("result"), ensure_ascii=False)[:560 if is_last else 260]
                 except Exception:
-                    rs = str(c.get("result"))[:320]
-            lines.append(f"- {str(c.get('label') or '')[:70]}: {rs}")
+                    rs = str(c.get("result"))[:560 if is_last else 260]
+            lines.append(f"- {tag_c} {str(c.get('label') or '')[:70]}: {rs}")
 
     sys_msg = (
-        "你是麦肯锡全球高级合伙人 × 桥水首席策略师。现在报告的『事实诊断』已完成，请**针对本选题本身**输出一份极具实战价值的"
-        "『30秒拍板卡 + 深度解决方案 + 标杆解剖 + 方案自毁审计 + 非共识白地打法 + 未来情景推演』JSON。\n"
-        "核心铁律：\n"
-        "1. **严禁鸡汤与泛泛而谈**：不要只说『建立护城河/提升用户体验』！必须给出具体动作、成本/资源门槛、可验证的 KPI、真实标杆的『可抄 vs 不可抄边界』。\n"
-        "2. **拿枪口对准自己的方案（solution_stress_test）**：冷血拷问每个推荐杠杆/壁垒——凭什么它是真的？如果 AI 或竞争对手再快 10 倍、或遇上宏观/规则突变，它在哪里会被击穿？verdict 只能选 `真壁垒`、`阶段性窗口` 或 `易被击穿`。\n"
-        "3. **市场未充分定价的白地打法（white_space_plays）**：给出 2~3 个大多数人因惯性或短期 KPI 忽视、但有早期事实锚点或跨行业类比支撑的打法；若某条属前瞻推演，须坦诚标注风险。\n"
-        "4. **未来 2–5 年三情景推演（future_scenarios）**：基准 / 激进加速 / 逆风洗牌 3 种情景，提炼全情景通吃的无悔动作，以及 3~4 个公开可盯盘的早期预警信号。\n"
-        "5. **通用且严格贴合本题**：绝不套用无关行业术语；严禁编造数字/公司/引用 ID（引用严格写成 `[E数字]`）；中文引语用「…」，**严禁在 JSON 字符串正文内出现未转义英文双引号 \"**；禁止出现 UCT/MCTS/T1/T2/红队第N轮/deep_dive 等内部黑话。\n"
+        "你是麦肯锡全球高级合伙人 × 桥水首席策略师。请**针对本选题本身**输出一份**电报式、极简高密度、零重复**的"
+        "『30秒拍板卡 + 落地蓝图 + 标杆对比表 + 自毁审计 + 白地打法 + 未来情景』JSON。\n"
+        "核心铁律（字数纪律 · 拒绝复读）：\n"
+        "1. **短促有力（扫一眼全懂）**：\n"
+        "   - `bluf_card`: `verdict` ≤42字；每条 `hard_proofs`/`do_now`/`cut_now` ≤38字（一行一动作，零废话）；\n"
+        "   - `how_to_execute`: 每阶段最多 3 条动作（每条 ≤55字），`threshold` ≤50字，`kpi` ≤75字；\n"
+        "   - `benchmark_teardowns`: **紧凑表格单元格（每格 ≤75字，禁止写长段落！）**；\n"
+        "   - `solution_stress_test`: `why_it_holds` 与 `how_it_breaks` 各 1~2 句（≤110字），绝不重复讲 4.2 已写过的案例故事；\n"
+        "   - `white_space_plays`: 2~3 个全新非共识打法，每字段 ≤120字；\n"
+        "   - `future_scenarios`: 3 个情景，每字段 ≤100字；`early_warnings`: `signal` ≤30字、`threshold` ≤40字、`action` ≤70字。\n"
+        "2. **拿枪口对准自己（solution_stress_test）**：verdict 只能选 `真壁垒`、`阶段性窗口` 或 `易被击穿`。\n"
+        "3. **严禁编造数字/公司/引用 ID**（引用写成 `[E数字]`）；中文引语用「…」，**严禁在 JSON 字符串正文内出现未转义英文双引号 \"**；禁止出现 UCT/MCTS/T1/T2/红队第N轮/deep_dive 等内部黑话。\n"
         "严格只输出一个合法 JSON 对象：\n"
-        '{"bluf_card":{"verdict":"45字内锋利终极结论","hard_proofs":["硬证据1[E#]","硬证据2[E#]","硬证据3[E#]"],"do_now":["立刻推进1","立刻推进2"],"cut_now":["立刻砍掉1","立刻砍掉2"],"asymmetric_bet":"最值得押注的1个非共识机会"},'
-        '"how_to_execute":[{"phase":"第1阶段（0-6个月）","objective":"阶段目标","actions":["具体动作1","具体动作2"],"threshold":"预算/门槛","kpi":"验收指标"}],'
-        '"benchmark_teardowns":[{"entity":"标杆公司/项目名","what_they_built":"具体建了什么","outcome":"真实结果与数据[E#]","transferable":"可复制机制","non_transferable":"不可复制基因/陷阱","cite":"[E#]"}],'
-        '"solution_stress_test":[{"moat_or_lever":"被检验的核心方案/壁垒","verdict":"真壁垒|阶段性窗口|易被击穿","why_it_holds":"凭什么目前成立[E#]","how_it_breaks":"什么条件下会被AI或周期击穿"}],'
-        '"white_space_plays":[{"title":"非共识打法标题","consensus_blindspot":"主流盲区在哪","play":"具体怎么打","early_signal":"早期信号/证据锚点[E#]","risk":"失败风险与验证法"}],'
-        '"future_scenarios":{"scenarios":[{"name":"情景名","probability":"参考权重%","trigger":"关键驱动变量","winners_losers":"谁赢谁输","response":"应对策略"}],"no_regret_moves":["无悔动作1","无悔动作2","无悔动作3"],"early_warnings":[{"signal":"可公开监测指标","threshold":"转向触发阈值","action":"立刻执行的转向动作"}]}}'
+        '{"bluf_card":{"verdict":"≤42字终极结论","hard_proofs":["≤38字证据1[E#]","证据2[E#]","证据3[E#]"],"do_now":["≤38字推进1","推进2"],"cut_now":["≤38字砍掉1","砍掉2"],"asymmetric_bet":"≤60字非共识押注"},'
+        '"how_to_execute":[{"phase":"第1阶段（0-6个月）","objective":"≤35字目标","actions":["≤55字动作1","动作2"],"threshold":"≤50字预算/门槛","kpi":"≤75字验收指标"}],'
+        '"benchmark_teardowns":[{"entity":"标杆名","what_they_built":"≤60字做法","outcome":"≤60字结果[E#]","transferable":"≤70字可抄","non_transferable":"≤70字不可抄","cite":"[E#]"}],'
+        '"solution_stress_test":[{"moat_or_lever":"方案/壁垒名","verdict":"真壁垒|阶段性窗口|易被击穿","why_it_holds":"≤110字成立依据[E#]","how_it_breaks":"≤110字击穿路径"}],'
+        '"white_space_plays":[{"title":"打法标题","consensus_blindspot":"≤80字主流盲区","play":"≤120字具体打法","early_signal":"≤90字早期信号[E#]","risk":"≤90字风险与验证法"}],'
+        '"future_scenarios":{"scenarios":[{"name":"情景名","probability":"权重%","trigger":"≤90字变量","winners_losers":"≤90字输赢","response":"≤90字策略"}],"no_regret_moves":["≤45字无悔动作1","动作2","动作3"],"early_warnings":[{"signal":"≤30字指标","threshold":"≤40字阈值","action":"≤70字转向动作"}]}}'
     )
 
     msgs = [
@@ -1208,34 +1282,34 @@ def synthesize_strategic_playbook(
 
     bc_raw = parsed.get("bluf_card") if isinstance(parsed.get("bluf_card"), dict) else {}
     bluf_card = {
-        "verdict": str(bc_raw.get("verdict") or fb["bluf_card"]["verdict"]).strip()[:140],
-        "hard_proofs": _slist(bc_raw.get("hard_proofs"), 3, 130) or fb["bluf_card"]["hard_proofs"],
-        "do_now": _slist(bc_raw.get("do_now"), 3, 140) or fb["bluf_card"]["do_now"],
-        "cut_now": _slist(bc_raw.get("cut_now"), 3, 140) or fb["bluf_card"]["cut_now"],
-        "asymmetric_bet": str(bc_raw.get("asymmetric_bet") or "").strip()[:200],
+        "verdict": _trim_to_boundary(str(bc_raw.get("verdict") or fb["bluf_card"]["verdict"]).strip(), 200),
+        "hard_proofs": _slist(bc_raw.get("hard_proofs"), 3, 220) or fb["bluf_card"]["hard_proofs"],
+        "do_now": _slist(bc_raw.get("do_now"), 3, 240) or fb["bluf_card"]["do_now"],
+        "cut_now": _slist(bc_raw.get("cut_now"), 3, 240) or fb["bluf_card"]["cut_now"],
+        "asymmetric_bet": _trim_to_boundary(str(bc_raw.get("asymmetric_bet") or "").strip(), 320),
     }
 
     how_list = []
     for it in (parsed.get("how_to_execute") or [])[:4]:
         if isinstance(it, dict) and (it.get("phase") or it.get("objective")):
             how_list.append({
-                "phase": str(it.get("phase") or "执行阶段").strip()[:48],
-                "objective": str(it.get("objective") or "").strip()[:140],
-                "actions": _slist(it.get("actions"), 4, 180),
-                "threshold": str(it.get("threshold") or "").strip()[:120],
-                "kpi": str(it.get("kpi") or "").strip()[:120],
+                "phase": _trim_to_boundary(str(it.get("phase") or "执行阶段").strip(), 80),
+                "objective": _trim_to_boundary(str(it.get("objective") or "").strip(), 240),
+                "actions": _slist(it.get("actions"), 4, 360),
+                "threshold": _trim_to_boundary(str(it.get("threshold") or "").strip(), 300),
+                "kpi": _trim_to_boundary(str(it.get("kpi") or "").strip(), 360),
             })
 
     bench_list = []
     for it in (parsed.get("benchmark_teardowns") or [])[:6]:
         if isinstance(it, dict) and it.get("entity"):
             bench_list.append({
-                "entity": str(it.get("entity") or "").strip()[:60],
-                "what_they_built": str(it.get("what_they_built") or "").strip()[:180],
-                "outcome": str(it.get("outcome") or "").strip()[:180],
-                "transferable": str(it.get("transferable") or "").strip()[:200],
-                "non_transferable": str(it.get("non_transferable") or "").strip()[:200],
-                "cite": str(it.get("cite") or "").strip()[:48],
+                "entity": _trim_to_boundary(str(it.get("entity") or "").strip(), 90),
+                "what_they_built": _trim_to_boundary(str(it.get("what_they_built") or "").strip(), 320),
+                "outcome": _trim_to_boundary(str(it.get("outcome") or "").strip(), 320),
+                "transferable": _trim_to_boundary(str(it.get("transferable") or "").strip(), 360),
+                "non_transferable": _trim_to_boundary(str(it.get("non_transferable") or "").strip(), 360),
+                "cite": str(it.get("cite") or "").strip()[:64],
             })
 
     stress_list = []
@@ -1245,21 +1319,21 @@ def synthesize_strategic_playbook(
             if vd not in ("真壁垒", "阶段性窗口", "易被击穿"):
                 vd = "阶段性窗口"
             stress_list.append({
-                "moat_or_lever": str(it.get("moat_or_lever") or "").strip()[:100],
+                "moat_or_lever": _trim_to_boundary(str(it.get("moat_or_lever") or "").strip(), 160),
                 "verdict": vd,
-                "why_it_holds": str(it.get("why_it_holds") or "").strip()[:240],
-                "how_it_breaks": str(it.get("how_it_breaks") or "").strip()[:240],
+                "why_it_holds": _trim_to_boundary(str(it.get("why_it_holds") or "").strip(), 420),
+                "how_it_breaks": _trim_to_boundary(str(it.get("how_it_breaks") or "").strip(), 420),
             })
 
     ws_list = []
     for it in (parsed.get("white_space_plays") or [])[:4]:
         if isinstance(it, dict) and it.get("title"):
             ws_list.append({
-                "title": str(it.get("title") or "").strip()[:90],
-                "consensus_blindspot": str(it.get("consensus_blindspot") or "").strip()[:200],
-                "play": str(it.get("play") or "").strip()[:240],
-                "early_signal": str(it.get("early_signal") or "").strip()[:200],
-                "risk": str(it.get("risk") or "").strip()[:180],
+                "title": _trim_to_boundary(str(it.get("title") or "").strip(), 120),
+                "consensus_blindspot": _trim_to_boundary(str(it.get("consensus_blindspot") or "").strip(), 340),
+                "play": _trim_to_boundary(str(it.get("play") or "").strip(), 440),
+                "early_signal": _trim_to_boundary(str(it.get("early_signal") or "").strip(), 360),
+                "risk": _trim_to_boundary(str(it.get("risk") or "").strip(), 360),
             })
 
     fs_raw = parsed.get("future_scenarios") if isinstance(parsed.get("future_scenarios"), dict) else {}
@@ -1267,19 +1341,19 @@ def synthesize_strategic_playbook(
     for it in (fs_raw.get("scenarios") or [])[:3]:
         if isinstance(it, dict) and it.get("name"):
             scen_list.append({
-                "name": str(it.get("name") or "").strip()[:56],
-                "probability": str(it.get("probability") or "").strip()[:28],
-                "trigger": str(it.get("trigger") or "").strip()[:160],
-                "winners_losers": str(it.get("winners_losers") or "").strip()[:180],
-                "response": str(it.get("response") or "").strip()[:180],
+                "name": _trim_to_boundary(str(it.get("name") or "").strip(), 80),
+                "probability": str(it.get("probability") or "").strip()[:36],
+                "trigger": _trim_to_boundary(str(it.get("trigger") or "").strip(), 320),
+                "winners_losers": _trim_to_boundary(str(it.get("winners_losers") or "").strip(), 360),
+                "response": _trim_to_boundary(str(it.get("response") or "").strip(), 360),
             })
     ew_list = []
     for it in (fs_raw.get("early_warnings") or [])[:5]:
         if isinstance(it, dict) and it.get("signal"):
             ew_list.append({
-                "signal": str(it.get("signal") or "").strip()[:100],
-                "threshold": str(it.get("threshold") or "").strip()[:120],
-                "action": str(it.get("action") or "").strip()[:160],
+                "signal": _trim_to_boundary(str(it.get("signal") or "").strip(), 180),
+                "threshold": _trim_to_boundary(str(it.get("threshold") or "").strip(), 240),
+                "action": _trim_to_boundary(str(it.get("action") or "").strip(), 320),
             })
 
     return {
@@ -1290,7 +1364,7 @@ def synthesize_strategic_playbook(
         "white_space_plays": ws_list,
         "future_scenarios": {
             "scenarios": scen_list,
-            "no_regret_moves": _slist(fs_raw.get("no_regret_moves"), 4, 150),
+            "no_regret_moves": _slist(fs_raw.get("no_regret_moves"), 4, 260),
             "early_warnings": ew_list,
         },
         "_source": "llm",
@@ -1312,52 +1386,79 @@ def _run_editor_qa_pass(
         return {"ok": False, "skipped": True}
 
     extract_fn = extract_json_fn or _extract_json_fallback
-    calcs_compact = []
-    for c in ((brain or {}).get("calc_logs") or [])[-5:]:
-        if not isinstance(c, dict):
-            continue
+    raw_calcs = [c for c in ((brain or {}).get("calc_logs") or []) if isinstance(c, dict)]
+
+    def _pack_calc(c: dict[str, Any], limit_res: int, limit_out: int) -> dict[str, str]:
         res_s = ""
         if c.get("result") is not None:
             try:
-                res_s = json.dumps(c.get("result"), ensure_ascii=False)[:700]
+                res_s = json.dumps(c.get("result"), ensure_ascii=False)[:limit_res]
             except Exception:
-                res_s = str(c.get("result"))[:700]
-        calcs_compact.append({
+                res_s = str(c.get("result"))[:limit_res]
+        return {
             "label": str(c.get("label") or "")[:90],
             "result": res_s,
-            "stdout": str(c.get("stdout") or "")[:300],
+            "stdout": str(c.get("stdout") or "")[:limit_out],
+        }
+
+    latest_calc = _pack_calc(raw_calcs[-1], 900, 350) if raw_calcs else None
+    earlier_calcs = [_pack_calc(c, 360, 140) for c in raw_calcs[-5:-1]]
+    pb = brief.get("strategic_playbook") if isinstance(brief.get("strategic_playbook"), dict) else {}
+    bluf_v = str(((pb.get("bluf_card") or {}).get("verdict")) or "")
+
+    charts_compact = [
+        {
+            "index": idx,
+            "title": ch.get("title"),
+            "subtitle": ch.get("subtitle"),
+            "unit": ch.get("unit"),
+            "labels": ch.get("labels"),
+            "series": ch.get("series"),
+        }
+        for idx, ch in enumerate(brief.get("charts") or [])
+    ]
+    ch_payload = []
+    for idx, ch in enumerate(chapters, 1):
+        p_refs = []
+        for si, sub in enumerate(ch.get("subsections") or []):
+            for pi, pr in enumerate(sub.get("paragraphs") or []):
+                if str(pr).strip():
+                    p_refs.append({"sub_idx": si, "p_idx": pi, "text": str(pr)[:320]})
+        ch_payload.append({
+            "index": idx,
+            "title": ch.get("title"),
+            "lead": ch.get("lead"),
+            "pull_quote": ch.get("pull_quote"),
+            "paragraphs": p_refs[:12],
         })
+
     payload = {
         "headline": brief.get("headline"),
+        "bluf_verdict": bluf_v,
         "executive_summary": brief.get("executive_paragraphs") or [],
         "canonical_facts": brief.get("canonical_facts") or [],
         "decision_matrix": brief.get("decision_matrix") or {},
-        "calc_logs": calcs_compact,
-        "chapters": [
-            {
-                "index": idx,
-                "title": ch.get("title"),
-                "lead": ch.get("lead"),
-                "pull_quote": ch.get("pull_quote"),
-            }
-            for idx, ch in enumerate(chapters, 1)
-        ],
+        "charts": charts_compact,
+        "latest_calc_log": latest_calc,
+        "earlier_calc_logs": earlier_calcs,
+        "chapters": ch_payload,
     }
     sys_msg = (
-        "你是出版前的总编终审（QA）。请逐项严格核查四件事：\n"
-        "1. headline 是否与 executive_summary 结论方向完全一致（绝不能写反！）。\n"
-        "2. **decision_matrix 中的每个数字和百分比是否与 calc_logs 原始计算结果完全一致**！严防把 14.1% 错写成 1.4%、或把两套不同口径算账混拼在一张表里！如有误，必须在 `fixed_decision_matrix` 中输出统一采用同一套 calc_logs 口径重算的完整表格。\n"
-        "3. 各章 title / lead / pull_quote 是否违背 canonical_facts 或发生公司/数据张冠李戴（如把优衣库/Toray 算到 Inditex 头上）。\n"
-        "4. 是否存在截断残句或内部黑话（如 UCT/MCTS/红队第N轮/本波次/deep_dive/T1/T2）。\n"
-        "只输出需要修改的项；表格完全正确时 `fixed_decision_matrix` 置为 null。\n"
+        "你是出版前的总编终审（QA）。请逐项严格核查五件事：\n"
+        "1. **headline 与 bluf_verdict 必须 100% 与 latest_calc_log（最终修正版定量口径）和 executive_summary 完全一致**！严禁大标题写『高53%』而 latest_calc_log 与表格写『低15%』！若不一致，必须在 `fixed_headline` / `fixed_bluf_verdict` 中修正。\n"
+        "2. **decision_matrix 中的每个数字和百分比必须与 latest_calc_log 完全一致**！严防把 14.1% 错写成 1.4%、或混拼两套口径；如有误必须在 `fixed_decision_matrix` 中重算修正。\n"
+        "3. **charts 审计**：若某张图把不同量纲指标混在一根 Y 轴、把团队总预算误标成人均月成本、或数值与 latest_calc_log/正文矛盾，把该图的 0-based 序号放进 `drop_chart_indices` 删除。\n"
+        "4. **章节正文（含 paragraphs）逐段核查**：检查各章 title/lead/pull_quote/paragraphs 是否混用了 earlier_calc_logs 旧数字、违背 canonical_facts、或出现公司/人名笔误（例如把 Luis von Ahn 写错）。发现就在 `chapter_fixes` 中用 `paragraph_fixes: [{\"sub_idx\":0,\"p_idx\":0,\"text\":\"修正后的完整自然段\"}]` 精准修复！\n"
+        "5. 是否存在截断残句或内部黑话（如 UCT/MCTS/红队第N轮/本波次/deep_dive/T1/T2）。\n"
+        "只输出需要修改的项；完全正确时 `fixed_decision_matrix` 置为 null，`drop_chart_indices` 置为 []。\n"
         "严格只输出一个合法 JSON 对象：\n"
-        '{"fixed_headline":"","fixed_decision_matrix":null,"chapter_fixes":[{"index":1,"title":"","lead":"","pull_quote":""}]}'
+        '{"fixed_headline":"","fixed_bluf_verdict":"","fixed_decision_matrix":null,"drop_chart_indices":[],"chapter_fixes":[{"index":1,"title":"","lead":"","pull_quote":"","paragraph_fixes":[{"sub_idx":0,"p_idx":0,"text":""}]}]}'
     )
     try:
         resp = llm_call_fn(
             [
                 {"role": "system", "content": sys_msg},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)[:14000]},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)[:18000]},
             ],
             False,
         )
@@ -1367,8 +1468,12 @@ def _run_editor_qa_pass(
             return {"ok": False}
         fixed_n = 0
         fh = str(obj.get("fixed_headline") or "").strip()
-        if fh and len(fh) <= 80:
+        if fh and len(fh) <= 90:
             brief["headline"] = fh
+            fixed_n += 1
+        fbv = str(obj.get("fixed_bluf_verdict") or "").strip()
+        if fbv and isinstance(pb.get("bluf_card"), dict):
+            pb["bluf_card"]["verdict"] = _trim_to_boundary(fbv, 200)
             fixed_n += 1
         fdm = obj.get("fixed_decision_matrix")
         if isinstance(fdm, dict):
@@ -1381,6 +1486,18 @@ def _run_editor_qa_pass(
                     "rows": f_rows,
                 }
                 fixed_n += 1
+        drop_idxs = obj.get("drop_chart_indices")
+        if isinstance(drop_idxs, list) and drop_idxs and isinstance(brief.get("charts"), list):
+            drop_set = set()
+            for di in drop_idxs:
+                try:
+                    drop_set.add(int(di))
+                except Exception:
+                    continue
+            if drop_set:
+                old_len = len(brief["charts"])
+                brief["charts"] = [c for i, c in enumerate(brief["charts"]) if i not in drop_set]
+                fixed_n += max(0, old_len - len(brief["charts"]))
         for fx in (obj.get("chapter_fixes") or [])[:6]:
             if not isinstance(fx, dict):
                 continue
@@ -1394,6 +1511,21 @@ def _run_editor_qa_pass(
                     if val:
                         chapters[ci][fld] = val[:420]
                         fixed_n += 1
+                subs = chapters[ci].get("subsections") or []
+                for pf in (fx.get("paragraph_fixes") or [])[:8]:
+                    if not isinstance(pf, dict):
+                        continue
+                    try:
+                        si = int(pf.get("sub_idx"))
+                        pi = int(pf.get("p_idx"))
+                    except Exception:
+                        continue
+                    ntxt = str(pf.get("text") or "").strip()
+                    if ntxt and 0 <= si < len(subs):
+                        paras = subs[si].get("paragraphs") or []
+                        if 0 <= pi < len(paras):
+                            paras[pi] = _trim_to_boundary(ntxt, 480)
+                            fixed_n += 1
         return {"ok": True, "fixed": fixed_n}
     except Exception:
         return {"ok": False}

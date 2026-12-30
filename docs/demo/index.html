@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReplayPilot — Deep Research, Infographics & Sentinel Radar Live Demo</title>
+<style>
+:root{--bg:#faf9f5;--surface:#ffffff;--surface2:#f3f1ea;--ink:#1c1a17;--ink2:#57524a;--mut:#837c71;--bd:#e6e2d8;--acc:#c96442;--acc-soft:#f9ebe5;--ok:#0f766e;--ok-soft:#e6f4f2;--shadow:0 1px 2px rgba(28,26,23,.05),0 10px 28px rgba(28,26,23,.06)}
+[data-theme="dark"]{--bg:#141413;--surface:#1e1e1c;--surface2:#262623;--ink:#f3f1ec;--ink2:#cfcbc2;--mut:#9e998f;--bd:#302f2b;--acc:#e07a56;--acc-soft:rgba(224,122,86,.16);--ok:#2dd4bf;--ok-soft:rgba(45,212,191,.13);--shadow:0 10px 30px rgba(0,0,0,.4)}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:1120px;margin:0 auto;padding:32px 22px 72px}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;letter-spacing:-.01em}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--acc)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 15px;border-radius:10px;border:1px solid var(--bd);background:var(--surface);color:var(--ink);font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;font-family:inherit}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.hero{background:var(--surface);border:1px solid var(--bd);border-radius:20px;padding:34px 32px;box-shadow:var(--shadow);margin-bottom:24px}
+.eyebrow{display:inline-flex;padding:3px 10px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-size:12px;font-weight:750;margin-bottom:10px}
+h1{margin:0 0 10px;font-size:30px;line-height:1.25;letter-spacing:-.02em}
+.lead{margin:0 0 18px;color:var(--ink2);max-width:68ch}
+.cta{display:flex;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0}
+.stat{background:var(--surface);border:1px solid var(--bd);border-radius:14px;padding:16px 18px}
+.stat .k{font-size:12px;color:var(--mut)}
+.stat .v{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:4px}
+.sec{margin-top:28px}
+.sec h2{margin:0 0 12px;font-size:20px}
+.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.shot{background:var(--surface);border:1px solid var(--bd);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
+.shot img{width:100%;height:auto;display:block;background:#fff}
+.shot figcaption{padding:12px 16px;font-size:13px;color:var(--ink2)}
+.shot b{color:var(--ink);display:block;margin-bottom:2px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--bd);border-radius:14px;padding:18px}
+.card h3{margin:0 0 6px;font-size:15.5px}
+.card p{margin:0;font-size:13px;color:var(--ink2)}
+pre{background:#18181b;color:#f4f4f5;padding:14px 16px;border-radius:12px;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.foot{margin-top:38px;text-align:center;font-size:12px;color:var(--mut)}
+@media(max-width:860px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shots,.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="nav">
+    <div class="brand"><span class="dot"></span>ReplayPilot · Live Research Showcase</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn" href="https://github.com/answertsundere/replaypilot" target="_blank" rel="noopener">GitHub Repo</a>
+      <button class="btn" id="theme-btn" type="button">深色模式</button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <span class="eyebrow">Python stdlib · 0 Token Skill Replay · MCP Ready</span>
+    <h1>把 16 源自主采集、红队对抗、Python 算账与中文一图流信息图装进你的浏览器</h1>
+    <p class="lead">不止把网页抓回来，而是围绕你的商业或技术命题自动完成假设立论、独立红队证伪、沙盒定量建模、可插拔 Profiles 成稿、中文一图流信息图提纯，以及可持续盯盘的预警哨兵雷达。</p>
+    <div class="cta">
+      <a class="btn pri" href="sample-report.html">阅读完整交互式示例报告 ↗</a>
+      <a class="btn" href="#mcp">一键接入 MCP Server</a>
+      <a class="btn" href="#infographics">查看高清信息图样例</a>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="stat"><div class="k">免登录原生数据源</div><div class="v">16 源 / 7 包</div></div>
+    <div class="stat"><div class="k">可插拔研究模板</div><div class="v">5+ JSON</div></div>
+    <div class="stat"><div class="k">标准 MCP 工具</div><div class="v">6 Tools</div></div>
+    <div class="stat"><div class="k">哨兵主动推送通道</div><div class="v">飞书 / 企微 / 钉钉</div></div>
+  </section>
+
+  <section class="sec" id="infographics">
+    <h2>高信息密度中文一图流信息图样例（纯白底 · 零裁切）</h2>
+    <div class="shots">
+      <figure class="shot">
+        <img src="assets/demo-onepager.png" alt="核心算账对比与三大真相信息图">
+        <figcaption><b>一图吃透：核心算账与三大真相</b>把多方案 3 年 NPV 对比、最坏压力测试、核心纠偏与熔断红线压进一张 1600×900 高清图。</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="assets/demo-blueprint.png" alt="三阶段落地架构与护城河评级信息图">
+        <figcaption><b>落地架构：三阶段流程与壁垒评级</b>直接呈现阶段动作、真壁垒 / 窗口期 / 易击穿自毁评级与月度盯盘红线。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>三大核心能力闭环</h2>
+    <div class="cards">
+      <article class="card"><h3>1. 多渠道采集 + 富媒体深读</h3><p>内置 Bing、百度、B站、V2EX、东方财富实时行情、SEC EDGAR、HN、GitHub、Crossref、PubMed、arXiv、Wikipedia；支持 B站热评、V2EX 回复与 YouTube 字幕提取，并可选桥接本机 <code>agent-reach</code> CLI。</p></article>
+      <article class="card"><h3>2. Horizon 式 Profiles + 哨兵雷达</h3><p>通过 <code>profiles/*.json</code> 热定义调研维度与红队重点；报告中的早期预警红线可一键转为持续巡检哨兵，URL 去重 + 0–10 分研判，触发自动推送飞书 / 企微 / 钉钉 / 通用 Webhook。</p></article>
+      <article class="card"><h3>3. 可插拔生图 + 完整交付物</h3><p>开源版默认支持任意 OpenAI 兼容 <code>/v1/images/generations</code> 接口；自动输出 3 分钟速览 / 完整精读 HTML 报告、多 Sheet Excel 与可缩放高清信息图。</p></article>
+    </div>
+  </section>
+
+  <section class="sec" id="mcp">
+    <h2>在 Claude Code / Cursor / OpenClaw 中一行接入 MCP</h2>
+    <pre><code>{
+  "mcpServers": {
+    "replaypilot-research": {
+      "command": "python",
+      "args": ["server/research_mcp.py"]
+    }
+  }
+}</code></pre>
+  </section>
+
+  <footer class="foot">ReplayPilot (MIT License) · Sample report &amp; infographics generated by the deep-research engine.</footer>
+</div>
+<script>
+const b = document.getElementById('theme-btn');
+b.addEventListener('click', () => {
+  const dk = document.documentElement.getAttribute('data-theme') !== 'dark';
+  if (dk) document.documentElement.setAttribute('data-theme', 'dark');
+  else document.documentElement.removeAttribute('data-theme');
+  b.textContent = dk ? '浅色模式' : '深色模式';
+});
+</script>
+</body>
+</html>
