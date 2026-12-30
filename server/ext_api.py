@@ -66,7 +66,7 @@ import hub_studio  # noqa: E402  # noqa: E402  0.24.0 交付物工坊（直线�
 import research_engine  # noqa: E402  0.47.0 深度调研自进化引擎（ResearchBrain / MCTS-UCT / Reviewer #2 / RSI / 沙盒验算）
 import run_manager  # noqa: E402  0.53.0 持久化运行管理器（Session ≠ Run ≠ Brain）
 
-VERSION = "0.55.0"
+VERSION = "0.56.0"
 
 _FRONTEND_UI_DESIGN_SKILL = (
     "\n【前端设计规范（Frontend UI Design Skill）】生成 kind=\"html\" 的网页、报告或看板时必须遵守："
@@ -118,7 +118,7 @@ CFG = {
     "trace_dom": False,        # 动作失败时是否抓取脱敏页面 HTML 存夹具（默认关；browser_click/browser_type 可按次传 trace_dom=true）
     "evolve_patterns": os.path.join(os.path.dirname(HERE), "evolve", "patterns.json"),   # distill.py 产出：{host_tips:{host:[...]}, main_selector:{host:css}}
     "sensitive_guard": True,   # 敏感页（支付/验证码等 URL 与内容级）拦截 browser_eval 与带 submit 的 browser_type（返回 blocked+reason）
-    "allow_login_auto": True, "skills_enabled": True, "skill_auto_run": False, "skill_auto_heal": True, "skills_dir": os.environ.get("BP_SKILLS_DIR", ""), "cors_origins": [], "model_heal": "", "model_fast": "", "model_critic": "", "editor_model": "", "model_routes": {},  # 0.13.0 默认放开登录页自动登录与表单提交（支付/银行卡/验证码仍保持拦截）
+    "allow_login_auto": True, "skills_enabled": True, "skill_auto_run": False, "skill_auto_heal": True, "skills_dir": os.environ.get("BP_SKILLS_DIR", ""), "cors_origins": [], "model_heal": "", "model_fast": "", "model_critic": "", "editor_model": "", "editor_ai_url": "", "editor_api_key": "", "editor_protocol": "", "model_routes": {},  # 0.13.0 默认放开登录页自动登录与表单提交（支付/银行卡/验证码仍保持拦截）
 }
 
 
@@ -143,6 +143,10 @@ def _load_cfg():
         if _ed_val:
             CFG["editor_model"] = _ed_val
             break
+    for _ee, _ek in (("BP_EDITOR_AI_URL", "editor_ai_url"), ("BP_EDITOR_API_KEY", "editor_api_key"), ("BP_EDITOR_PROTOCOL", "editor_protocol")):
+        _ev = os.environ.get(_ee, "").strip()
+        if _ev:
+            CFG[_ek] = _ev
     # 0.11.1：patterns.json 不在默认位置时，若 .12 部署目录存在则回退（distill 产物固定写 D:\\replaypilot-data\\evolve）
             CFG["evolve_patterns"] = alt
     # 0.23.0：开源通用版支持通过环境变量覆写 OpenAI 兼容端点 / Ollama
@@ -1742,46 +1746,54 @@ def _active_research_brain(create=True):
     return b
 
 
-def _critic_llm_call(isolated_msgs, tools=False):
-    prev_mode = getattr(_TL, "mode", "")
-    prev_emit = getattr(_TL, "emit", None)
-    prev_think_ov = getattr(_TL, "think_override", None)
-    _TL.mode = "critic"
-    _TL.emit = None   # v0.50.0: isolate Reviewer #2 stream so raw JSON never leaks into main chat bubble
-    _TL.think_override = False   # v0.51.0: fast non-thinking JSON review avoids timeouts/bad JSON
+def _origin_key(url):
+    try:
+        u = urllib.parse.urlsplit(str(url or "").strip())
+        return "%s:%d" % (u.hostname.lower(), u.port or (443 if u.scheme == "https" else 80)) if u.hostname else ""
+    except Exception:
+        return ""
+
+
+def _isolated_llm_call(mode, isolated_msgs, url_ov=None, key_ov=None, proto_ov=None):
+    attrs = ("mode", "emit", "think_override", "ai_url_override", "ai_api_key_override", "ai_protocol_override")
+    saved = {k: getattr(_TL, k, None) for k in attrs}
+    _TL.mode, _TL.emit, _TL.think_override = mode, None, False
+    if url_ov is not None:
+        _TL.ai_url_override = url_ov
+    if key_ov is not None:
+        _TL.ai_api_key_override = key_ov
+    if proto_ov is not None:
+        _TL.ai_protocol_override = proto_ov
     try:
         return _ollama_chat(isolated_msgs, tools=False)
     finally:
-        _TL.mode = prev_mode
-        _TL.emit = prev_emit
-        if prev_think_ov is None:
-            try:
-                delattr(_TL, "think_override")
-            except Exception:
-                pass
-        else:
-            _TL.think_override = prev_think_ov
+        for k, v in saved.items():
+            if v is None and k != "mode":
+                try:
+                    delattr(_TL, k)
+                except Exception:
+                    pass
+            else:
+                setattr(_TL, k, v if v is not None else "")
+
+
+def _critic_llm_call(isolated_msgs, tools=False):
+    return _isolated_llm_call("critic", isolated_msgs)
 
 
 def _editor_llm_call(isolated_msgs, tools=False):
-    prev_mode = getattr(_TL, "mode", "")
-    prev_emit = getattr(_TL, "emit", None)
-    prev_think_ov = getattr(_TL, "think_override", None)
-    _TL.mode = "editor"
-    _TL.emit = None   # isolate Editorial v3 writing stream from main chat bubble
-    _TL.think_override = False   # clean non-thinking prose/JSON avoids truncation & reasoning leaks
-    try:
-        return _ollama_chat(isolated_msgs, tools=False)
-    finally:
-        _TL.mode = prev_mode
-        _TL.emit = prev_emit
-        if prev_think_ov is None:
-            try:
-                delattr(_TL, "think_override")
-            except Exception:
-                pass
-        else:
-            _TL.think_override = prev_think_ov
+    ed_url = str(CFG.get("editor_ai_url") or "").strip()
+    ed_key = str(CFG.get("editor_api_key") or "").strip()
+    url_ov = proto_ov = key_ov = None
+    if ed_url:
+        url_ov = ed_url
+        ep = str(CFG.get("editor_protocol") or "").strip().lower()
+        proto_ov = ep if ep in ("openai", "ollama") else ("ollama" if ":11434" in ed_url else "openai")
+        same_org = bool(_origin_key(ed_url) and _origin_key(ed_url) == _origin_key(CFG.get("ai_url") or ""))
+        key_ov = ed_key if ed_key else (None if same_org else "")
+    elif ed_key:
+        key_ov = ed_key
+    return _isolated_llm_call("editor", isolated_msgs, url_ov=url_ov, key_ov=key_ov, proto_ov=proto_ov)
 
 
 def t_web_fetch_batch(urls, max_chars_each=8000, **kw):
@@ -3779,13 +3791,24 @@ def _emit_think_delta(text):
             pass
 
 
+def _eff_ai_url():
+    return str(getattr(_TL, "ai_url_override", None) or CFG.get("ai_url") or "")
+
+
+def _eff_ai_api_key():
+    ov = getattr(_TL, "ai_api_key_override", None)
+    if ov is not None:
+        return str(ov or "").strip()
+    return str(CFG.get("ai_api_key") or "").strip()
+
+
 def _use_openai():
-    proto = str(CFG.get("ai_protocol") or "auto").strip().lower()
+    proto = str(getattr(_TL, "ai_protocol_override", None) or CFG.get("ai_protocol") or "auto").strip().lower()
     if proto == "openai":
         return True
     if proto == "ollama":
         return False
-    return ":11434" not in str(CFG.get("ai_url") or "")
+    return ":11434" not in _eff_ai_url()
 
 
 def _to_openai_messages(messages):
@@ -3936,7 +3959,7 @@ def _openai_chat(messages, tools=True):
     _send_ctk = CFG.get("send_chat_template_kwargs")
     if _send_ctk is None:
         try:
-            _h = (urllib.parse.urlsplit(str(CFG.get("ai_url") or "")).hostname or "").lower()
+            _h = (urllib.parse.urlsplit(_eff_ai_url()).hostname or "").lower()
             _send_ctk = _h in ("127.0.0.1", "localhost", "::1") or _h.startswith("192.168.") or _h.startswith("10.")
         except Exception:
             _send_ctk = False
@@ -3946,10 +3969,10 @@ def _openai_chat(messages, tools=True):
     if tools and TOOLS:
         body["tools"] = TOOLS if tools is True else tools
     headers = {"Content-Type": "application/json"}
-    api_key = str(CFG.get("ai_api_key") or "").strip()
+    api_key = _eff_ai_api_key()
     if api_key:
         headers["Authorization"] = "Bearer " + api_key
-    url = _openai_endpoint(CFG["ai_url"])
+    url = _openai_endpoint(_eff_ai_url())
     req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), headers=headers)
     t = time.time()
     if not stream:
@@ -4096,14 +4119,14 @@ def _http_err_text(e):
 
 
 def _ollama_open_resp(body, timeout=600):
-    base = _norm_ollama_base(CFG.get("ai_url"))
+    base = _norm_ollama_base(_eff_ai_url())
     b = dict(body)
     if b.get("think"):
         sup = _ollama_thinking_supported(base, b.get("model"))
         if sup is False:
             b["think"] = False
     hdrs = {"Content-Type": "application/json"}
-    ak = str(CFG.get("ai_api_key") or "").strip()
+    ak = _eff_ai_api_key()
     if ak and ak != "ollama":
         hdrs["Authorization"] = "Bearer " + ak
 
@@ -8143,7 +8166,7 @@ def handle_get(handler, p, qs):
                    "max_tokens": int(CFG.get("max_tokens") or 16384), "has_api_key": bool(str(CFG.get("ai_api_key") or "").strip()), "skill_auto_heal": bool(CFG.get("skill_auto_heal", True)),
                    "ai_protocol": "openai" if _use_openai() else "ollama",
                    "think": bool(CFG.get("think", True)), "model_routes": dict(CFG.get("model_routes") or {}),
-                   "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "model_critic": str(CFG.get("model_critic") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""),
+                   "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "model_critic": str(CFG.get("model_critic") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""), "editor_ai_url": str(CFG.get("editor_ai_url") or ""), "editor_protocol": str(CFG.get("editor_protocol") or ""), "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()),
                    "evolve_paths": {"trace_dir": _trace_dir(), "patterns": str(CFG.get("evolve_patterns") or ""), "patterns_loaded": bool(_patterns()), "capture": bool(CFG.get("evolve_capture", True))}}
         if not _is_open_profile():
             cfg_out["groups_hint"] = "业务后台页面里每行商品旁有「＋对比组」按钮；侧栏可直接提问"
@@ -8158,7 +8181,7 @@ def handle_get(handler, p, qs):
                   "release": rel, "conversations": len(_conversations),
                   "confirm_mode": str(CFG.get("confirm_mode", "off")),
                   "ai_protocol": "openai" if _use_openai() else "ollama",
-                  "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""),
+                  "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""), "editor_ai_url": str(CFG.get("editor_ai_url") or ""), "editor_protocol": str(CFG.get("editor_protocol") or ""), "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()),
                   "time": dt.datetime.now().isoformat(timespec="seconds")}
         if not _is_open_profile():
             st_out["integrations"] = {"jst": {"configured": jst_stub.configured(), "readonly": True, "agent": jst_stub.AGENT},
@@ -8567,10 +8590,22 @@ def handle_post(handler, p, body):
                     return _send_json(handler, {"ok": False, "error": "plan_mode 只能是 auto / always / off / manual"}, code=400)
                 CFG["plan_mode"] = _pmv
                 changed.append("plan_mode")
-            for skey in ("model_fast", "model_heal", "model_critic", "editor_model", "confirm_mode"):
+            for skey in ("model_fast", "model_heal", "model_critic", "editor_model", "editor_ai_url", "confirm_mode"):
                 if skey in body:
-                    CFG[skey] = str(body.get(skey) or "")[:120]
+                    CFG[skey] = str(body.get(skey) or "").strip()[:240 if skey == "editor_ai_url" else 120]
                     changed.append(skey)
+            if "editor_protocol" in body:
+                _ep = str(body.get("editor_protocol") or "").strip().lower()
+                if _ep not in ("", "openai", "ollama"):
+                    return _send_json(handler, {"ok": False, "error": "editor_protocol 只能为空或 openai / ollama"}, code=400)
+                CFG["editor_protocol"] = _ep
+                changed.append("editor_protocol")
+            if body.get("clear_editor_api_key"):
+                CFG["editor_api_key"] = ""
+                changed.append("editor_api_key")
+            elif str(body.get("editor_api_key") or "").strip():
+                CFG["editor_api_key"] = str(body.get("editor_api_key") or "").strip()[:400]
+                changed.append("editor_api_key")
             if "model_editor" in body and "editor_model" not in body:
                 CFG["editor_model"] = str(body.get("model_editor") or "")[:120]
                 if "editor_model" not in changed:
@@ -8600,11 +8635,12 @@ def handle_post(handler, p, body):
                     if os.path.isfile(CFG_FILE):
                         with open(CFG_FILE, "r", encoding="utf-8") as f:
                             on_disk = json.load(f) or {}
-                    for k in ("ai_url", "ai_protocol", "model", "max_tokens", "max_turn_sec", "stall_limit", "repeat_limit", "plan_mode", "native_agent", "skill_auto_run", "sop_inject", "host_tips_inject", "allow_login_auto", "skills_enabled", "skill_auto_heal", "vision_enabled", "think", "model_fast", "model_heal", "model_critic", "editor_model", "confirm_mode", "model_routes"):
+                    for k in ("ai_url", "ai_protocol", "model", "max_tokens", "max_turn_sec", "stall_limit", "repeat_limit", "plan_mode", "native_agent", "skill_auto_run", "sop_inject", "host_tips_inject", "allow_login_auto", "skills_enabled", "skill_auto_heal", "vision_enabled", "think", "model_fast", "model_heal", "model_critic", "editor_model", "editor_ai_url", "editor_protocol", "confirm_mode", "model_routes"):
                         if k in CFG:
                             on_disk[k] = CFG[k]
                     if body.get("persist_key", True):
                         on_disk["ai_api_key"] = CFG.get("ai_api_key", "")
+                        on_disk["editor_api_key"] = CFG.get("editor_api_key", "")
                     os.makedirs(os.path.dirname(CFG_FILE), exist_ok=True)
                     tmp_p = CFG_FILE + ".tmp"
                     with open(tmp_p, "w", encoding="utf-8") as f:
@@ -8616,6 +8652,9 @@ def handle_post(handler, p, body):
                                         "ai_protocol": "openai" if _use_openai() else "ollama", "think": bool(CFG.get("think", True)),
                                         "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""),
                                         "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""),
+                                        "editor_ai_url": str(CFG.get("editor_ai_url") or ""),
+                                        "editor_protocol": str(CFG.get("editor_protocol") or ""),
+                                        "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()),
                                         "has_api_key": bool(str(CFG.get("ai_api_key") or "").strip())})
         except Exception as exc:
             return _send_json(handler, {"ok": False, "error": str(exc)[:200]}, code=400)

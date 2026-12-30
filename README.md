@@ -107,7 +107,7 @@ You need two pieces: a **tiny local backend** on `127.0.0.1:18765` and the **unp
 
 ### Option A — Windows zero-install bundle (recommended, no Python required)
 
-1. Open the [**Latest release page**](https://github.com/answertsundere/replaypilot/releases/latest) (green **Latest** badge — currently `v0.55.0`) and download **`browserpilot-extension-<version>.zip`** (e.g. `browserpilot-extension-0.55.0.zip`) — or clone the repo to run the pure-Python stdlib backend (`python server/standalone.py`).
+1. Open the [**Latest release page**](https://github.com/answertsundere/replaypilot/releases/latest) (green **Latest** badge — currently `v0.56.0`) and download **`browserpilot-extension-<version>.zip`** (e.g. `browserpilot-extension-0.56.0.zip`) — or clone the repo to run the pure-Python stdlib backend (`python server/standalone.py`).
 2. Double-click **`start.bat`**. It starts the bundled `browserpilot-server-windows-x64.exe` on `http://127.0.0.1:18765` and opens the local Hub.
 3. Load the extension in Chrome:
    - Open `chrome://extensions` and enable **Developer mode** (top right).

@@ -107,7 +107,7 @@
 
 ### 方式 A：Windows 免装 Python 一键包（推荐给运营和非开发同学）
 
-1. 打开 [**最新版本发布页（Latest）**](https://github.com/answertsundere/replaypilot/releases/latest)（认准绿色 **Latest** 标签，当前为 `v0.55.0`），下载其中的 **`browserpilot-extension-<版本号>.zip`**（例如 `browserpilot-extension-0.55.0.zip`），配合下方「方式 B」纯 Python 标准库后端（`python server/standalone.py`）即可开箱使用。
+1. 打开 [**最新版本发布页（Latest）**](https://github.com/answertsundere/replaypilot/releases/latest)（认准绿色 **Latest** 标签，当前为 `v0.56.0`），下载其中的 **`browserpilot-extension-<版本号>.zip`**（例如 `browserpilot-extension-0.56.0.zip`），配合下方「方式 B」纯 Python 标准库后端（`python server/standalone.py`）即可开箱使用。
 2. 双击 **`start.bat`**：它会启动内置的 `browserpilot-server-windows-x64.exe`（监听 `http://127.0.0.1:18765`）并自动打开本地管理后台 Hub。
 3. 打开 Chrome：
    - 地址栏输入 `chrome://extensions`，打开右上角 **开发者模式**。

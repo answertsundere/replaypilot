@@ -234,6 +234,11 @@
     if ($("#ai-model-fast")) $("#ai-model-fast").value = cfg.model_fast || "";
     if ($("#ai-model-heal")) $("#ai-model-heal").value = cfg.model_heal || "";
     if ($("#ai-model-editor")) $("#ai-model-editor").value = cfg.editor_model || cfg.model_editor || "";
+    if ($("#ai-editor-url")) $("#ai-editor-url").value = cfg.editor_ai_url || "";
+    if ($("#ai-editor-key")) {
+      $("#ai-editor-key").value = "";
+      $("#ai-editor-key").placeholder = cfg.has_editor_api_key ? "已设置独立 API Key（留空表示不修改）" : "留空则不修改 / 复用同源主 Key";
+    }
     if ($("#ai-think")) $("#ai-think").checked = cfg.think !== false;
     if ($("#ai-vision")) $("#ai-vision").checked = cfg.vision_enabled !== false;
     if ($("#ai-skills-enabled")) $("#ai-skills-enabled").checked = cfg.skills_enabled !== false;
@@ -275,11 +280,13 @@
         ai_url: $("#ai-url").value.trim(), ai_protocol: $("#ai-protocol").value, model: $("#ai-model").value.trim(),
         model_fast: ($("#ai-model-fast") || {}).value || "", model_heal: ($("#ai-model-heal") || {}).value || "",
         editor_model: ($("#ai-model-editor") || {}).value || "",
+        editor_ai_url: ($("#ai-editor-url") || {}).value || "",
         think: !!($("#ai-think") || {}).checked, vision_enabled: !!($("#ai-vision") || {}).checked,
         skills_enabled: !!($("#ai-skills-enabled") || {}).checked, skill_auto_heal: !!($("#ai-skill-heal") || {}).checked,
         allow_login_auto: !!($("#ai-auto-login") || {}).checked, persist: true, persist_key: !!($("#ai-persist-key") || {}).checked
       };
       if ($("#ai-key").value.trim()) body.ai_api_key = $("#ai-key").value.trim();
+      if ($("#ai-editor-key") && $("#ai-editor-key").value.trim()) body.editor_api_key = $("#ai-editor-key").value.trim();
       const selP = $("#ai-preset");
       const selOpt = selP && selP.selectedIndex >= 0 ? selP.options[selP.selectedIndex] : null;
       if (selOpt && selOpt.getAttribute("data-preset") && selOpt.value === body.ai_url && (selOpt.getAttribute("data-proto") || "openai") === body.ai_protocol) {

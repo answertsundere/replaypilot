@@ -140,13 +140,40 @@ def test_run_manager_isolation():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_editor_independent_endpoint_cross_origin():
+    orig = {k: ext_api.CFG.get(k) for k in ("ai_url", "ai_api_key", "ai_protocol", "editor_ai_url", "editor_api_key", "editor_protocol")}
+    orig_chat = ext_api._ollama_chat
+    seen = []
+    try:
+        ext_api.CFG["ai_url"] = "http://127.0.0.1:8610"
+        ext_api.CFG["ai_api_key"] = "sk-main"
+        ext_api.CFG["ai_protocol"] = "openai"
+        ext_api._ollama_chat = lambda msgs, tools=False: (seen.append((ext_api._eff_ai_url(), ext_api._eff_ai_api_key(), ext_api._use_openai())), {"message": {"content": "{}"}})[1]
+        ext_api.CFG["editor_ai_url"] = "https://api.example.com"
+        ext_api.CFG["editor_api_key"] = "sk-ed"
+        ext_api.CFG["editor_protocol"] = "openai"
+        ext_api._editor_llm_call([{"role": "user", "content": "hi"}])
+        assert seen[-1] == ("https://api.example.com", "sk-ed", True)
+        ext_api.CFG["editor_api_key"] = ""
+        ext_api._editor_llm_call([{"role": "user", "content": "hi"}])
+        assert seen[-1] == ("https://api.example.com", "", True)
+        ext_api.CFG["editor_ai_url"] = "http://127.0.0.1:8610/v1"
+        ext_api._editor_llm_call([{"role": "user", "content": "hi"}])
+        assert seen[-1] == ("http://127.0.0.1:8610/v1", "sk-main", True)
+        print("PASS test_editor_independent_endpoint_cross_origin")
+    finally:
+        ext_api.CFG.update(orig)
+        ext_api._ollama_chat = orig_chat
+
+
 def main():
     test_editor_model_routing()
+    test_editor_independent_endpoint_cross_origin()
     test_zero_fallback_markdown_rescue()
     test_genome_browser_first_union()
     test_stage_and_line_cap()
     test_run_manager_isolation()
-    print("ALL v0.55.0 RESEARCH TESTS PASS (5/5)")
+    print("ALL v0.56.0 RESEARCH TESTS PASS (6/6)")
 
 
 if __name__ == "__main__":

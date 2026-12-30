@@ -63,7 +63,7 @@ print("2 syntax checks (Python + JS): PASS")
 # 3) Server unit contracts
 import ext_api  # noqa: E402
 
-assert ext_api.VERSION == "0.55.0", ext_api.VERSION
+assert ext_api.VERSION == "0.56.0", ext_api.VERSION
 assert len(ext_api.TOOLS) == 29 and all(t["function"]["name"].startswith(("browser_", "create_artifact", "web_", "plan_", "research_")) for t in ext_api.TOOLS)
 assert "browser_api" in {t["function"]["name"] for t in ext_api.TOOLS}
 assert "research_compile_report" in {t["function"]["name"] for t in ext_api.TOOLS}
@@ -184,7 +184,7 @@ try:
                 break
         except Exception:
             pass
-    assert st and st["ok"] and st["profile"] == "open" and st["version"] == "0.55.0", st
+    assert st and st["ok"] and st["profile"] == "open" and st["version"] == "0.56.0", st
     tools = json.loads(urllib.request.urlopen(base + "/api/ext/tools", timeout=2).read().decode("utf-8"))["tools"]
     assert len(tools) == 29 and all(t.startswith(("browser_", "create_artifact", "web_", "plan_", "research_")) for t in tools) and "browser_api" in tools and "research_compile_report" in tools, tools
     # v0.30.0 HTTP Origin CSRF/DNS-rebinding guard on real standalone server

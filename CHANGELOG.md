@@ -2,6 +2,13 @@
 
 All notable changes to BrowserPilot / ReplayPilot are documented here.
 
+## v0.56.0 — Independent Editor Endpoint (`editor_ai_url` / `editor_api_key`) & Version Bump
+
+- **Dedicated report-writing endpoint (`server/ext_api.py`, `extension/options.html`, `extension/options.js`)**: adds `editor_ai_url`, `editor_api_key`, and `editor_protocol` (also via `BP_EDITOR_AI_URL` / `BP_EDITOR_API_KEY` / `BP_EDITOR_PROTOCOL`) so you can run daily research on a fast/local model while routing final Editorial v3 report synthesis to a separate cloud endpoint and model.
+- **Cross-origin key isolation**: when `editor_ai_url` points to a different origin without a dedicated `editor_api_key`, `_editor_llm_call` strictly sends an empty key so your primary endpoint's API key is never leaked cross-origin. Same-origin overrides inherit the main key cleanly.
+- **Version bump for self-update detection**: bumps `VERSION` and `manifest.json` from `0.55.0` → `0.56.0` so existing `0.55.0` installs immediately see the new update notification.
+- **Shared isolated LLM helper**: refactors `_critic_llm_call` and `_editor_llm_call` onto `_isolated_llm_call` with guaranteed thread-local state restoration.
+
 ## v0.55.0 — Deep Research Engine, Live Cognitive Instrument & Editorial Report v3
 
 - **Deep Research Engine (`server/research_engine.py`, `server/web_tools.py`)**: multi-wave MCTS/UCT direction exploration tree (L1–L3 with pruning rationale), Bayesian hypotheses with decisive Crux, isolated Reviewer #2 adversarial red-team review (`research_red_team`), restricted Python quantitative sandbox (`research_calc`), provenance-verified evidence lock (`T1` requires actual page fetch), overnight 4–8h convergence tier with per-hypothesis red-team cap, and dual-loop RSI genome evolution.

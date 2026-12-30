@@ -300,6 +300,10 @@
       <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">
         <div style="flex:1;min-width:220px"><label for="ai-model-editor" style="margin-top:4px">报告主笔模型（可选，深度调研成稿专用 <code>editor_model</code>）</label><input type="text" id="ai-model-editor" list="ai-models-dl" placeholder="留空则沿用默认主模型"></div>
       </div>
+      <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">
+        <div style="flex:1;min-width:220px"><label for="ai-editor-url" style="margin-top:4px">主笔独立接口地址（可选 <code>editor_ai_url</code>）</label><input type="text" id="ai-editor-url" placeholder="留空则复用上方主接口，如 https://api.openai.com"></div>
+        <div style="flex:1;min-width:200px"><label for="ai-editor-key" style="margin-top:4px">主笔独立 API Key（可选，仅存后端）</label><input type="password" id="ai-editor-key" autocomplete="off" placeholder="留空则不修改 / 复用同源主 Key"></div>
+      </div>
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--text-secondary)">
         <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="ai-think" checked> 开启深度思考（模型不支持 thinking 时服务端自动降级关闭，不会 400）</label>
         <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="ai-vision" checked> 启用视觉多模态（截图工具结果以图片形式发给支持视觉的模型）</label>
