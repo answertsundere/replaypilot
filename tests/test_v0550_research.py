@@ -166,14 +166,28 @@ def test_editor_independent_endpoint_cross_origin():
         ext_api._ollama_chat = orig_chat
 
 
+def test_quotes_truncation_and_cite_scrub():
+    seg = '"paragraphs": ["Official docs describe the agent as a "shopping expert", narrowing results.[E1]"]'
+    paras = research_editorial._extract_json_str_list_after(seg, "paragraphs")
+    assert len(paras) == 1 and "shopping expert" in paras[0]
+    broken = '{"title":"T","lead":"L.[E1]","subsections":[{"heading":"H","paragraphs":["Cut off mid sentence"]}]}'
+    assert research_editorial._rescue_chapter_from_prose(broken) is None
+    html_cite = research_templates._render_inline_md("See [E24note] and [E1, E2]", {"E1", "E2", "E24"})
+    assert 'data-eid="E24"' in html_cite and 'data-eid="E1"' in html_cite and "note" not in html_cite
+    lbl = research_templates._clean_reader_label("Sensitivity (回应红队第12轮盲点) · T1 84%")
+    assert "T1" not in lbl and "红队第" not in lbl and "一手实证 84%" in lbl
+    print("PASS test_quotes_truncation_and_cite_scrub")
+
+
 def main():
     test_editor_model_routing()
     test_editor_independent_endpoint_cross_origin()
     test_zero_fallback_markdown_rescue()
+    test_quotes_truncation_and_cite_scrub()
     test_genome_browser_first_union()
     test_stage_and_line_cap()
     test_run_manager_isolation()
-    print("ALL v0.56.0 RESEARCH TESTS PASS (6/6)")
+    print("ALL v0.56.0 RESEARCH TESTS PASS (7/7)")
 
 
 if __name__ == "__main__":

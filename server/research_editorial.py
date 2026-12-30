@@ -160,8 +160,24 @@ def _decode_json_str_fragment(raw: str) -> str:
         return raw.replace('\\"', '"').replace("\\n", "\n").replace("\\t", " ").strip()
 
 
+def _paragraph_looks_truncated(p: str) -> bool:
+    """Detect mid-sentence cutoffs like 'Amazon官方将Rufus定义为' or '通过规模直谈拿到'."""
+    s = str(p or "").strip()
+    if len(s) < 8:
+        return True
+    # Strip trailing citation tags like [E1] before checking sentence punctuation
+    s_core = re.sub(r"(?:\s*\[E\d+\])+$", "", s).strip()
+    if not s_core:
+        return True
+    if s_core[-1] not in "。！？.!?）)」』”’]%…；：:":
+        return True
+    if re.search(r"(?:定义为|建立在|拿到|仍被|包括|通过|导致|在于|属于)$", s_core):
+        return True
+    return False
+
+
 def _extract_json_str_list_after(seg: str, key: str = "paragraphs") -> list[str]:
-    """Scan a JSON string array after `"key": [` respecting quotes & escapes, immune to `[E1]` inside prose."""
+    """Scan a JSON string array after `"key": [` respecting unescaped quotes inside Chinese prose."""
     m = re.search(rf'"{re.escape(key)}"\s*:\s*\[', seg)
     if not m:
         return []
@@ -186,9 +202,18 @@ def _extract_json_str_list_after(seg: str, key: str = "paragraphs") -> list[str]
                 pos += 2
                 continue
             if ch == '"':
-                closed = True
+                # Only treat quote as closing the JSON element when followed by whitespace + ',' or ']' or EOF
+                look = pos + 1
+                while look < n and seg[look] in " \t\r\n":
+                    look += 1
+                if look >= n or seg[look] in ",]":
+                    closed = True
+                    pos += 1
+                    break
+                # Inner unescaped quote inside prose — preserve it safely
+                buf.append('\\"')
                 pos += 1
-                break
+                continue
             buf.append(ch)
             pos += 1
         raw_s = "".join(buf)
@@ -244,6 +269,10 @@ def _rescue_chapter_from_prose(raw_text: str, cluster: dict[str, Any] | None = N
             if paras:
                 subs.append({"heading": "核心观察", "paragraphs": paras[:4], "bullets": []})
         total_prose = len(lead) + sum(len(p) for s in subs for p in s["paragraphs"])
+        # Reject half-cut JSON rescues so caller falls through to Plain-Markdown Rescue Call
+        all_paras = [p for s in subs for p in s["paragraphs"]]
+        if not all_paras or any(_paragraph_looks_truncated(p) or len(p) < 20 for p in all_paras):
+            return None
         if subs and total_prose >= 80:
             return _sanitize_chapter({
                 "kicker": kicker or default_kicker,
@@ -753,8 +782,8 @@ def synthesize_executive_brief(
     brief["chapters"] = synthesize_report_chapters(
         brain, genome, brief, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn,
     )
-    # Stage 3: Chief Editor consistency & readability QA pass
-    _run_editor_qa_pass(brief, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn)
+    # Stage 3: Chief Editor consistency & calc-matrix QA pass
+    _run_editor_qa_pass(brief, brain=brain, llm_call_fn=llm_call_fn, extract_json_fn=extract_fn)
     brain["executive_brief"] = brief
     return brief
 
@@ -938,8 +967,8 @@ def synthesize_report_chapters(
         "2. 段落纪律：每章 2~3 个小节（subsections），每节 2~3 个短自然段，**每段 2~4 句（70~150 字），严禁糊墙**。\n"
         "3. **禁止复读机**：如果正文已经讲过某件事，**不要再把同样的话抄进 bullets**！只在确实需要列对比清单或检查项时才写 bullets，否则留空 `[]`。\n"
         "4. **全人话 + 解释缩写**：首次出现英文缩写/术语必须加中文括号说明，例如 `OpenRouter（多模型聚合平台）`。禁止出现 `UCT`、`MCTS`、`T1/T2`、`红队第N轮`、`本波次`、`research_brain`、`deep_dive`、`hedging language` 等黑话。\n"
-        "5. **事实一致性**：严格遵守【全篇统一事实红线】；严禁把已标记不可靠的数据当正面铁证吹捧；严格以资料中的年份/日期为准，绝不瞎编年份。\n"
-        "6. 严禁编造数字或引用 ID！关键数字和事实后标注 `[E#]`。严格只输出一个合法 JSON 对象：\n"
+        "5. **事实一致性与防张冠李戴**：严格遵守【全篇统一事实红线】；严禁混淆不同公司的财报/供应链数据；严格以资料中的年份/日期为准，绝不瞎编年份。\n"
+        "6. **引号与引用格式**：中文引语一律使用中文引号「…」或『…』，**严禁在 JSON 字符串正文内出现未转义的英文双引号 \"**；所有引用严格写成 `[E数字]`（禁止写 `[E24章节口径]`、`[Glossier]` 等畸形标签）。\n"
         '{"kicker":"2-6字板块名","title":"结论型章标题","lead":"1-2句本章核心判断[E1]",'
         '"subsections":[{"heading":"清晰小标题","paragraphs":["短自然段1[E1]","短自然段2[E2]"],"bullets":[]}],'
         '"pull_quote":"一句发人深省且不违背事实红线的洞见[E2]"}'
@@ -1033,10 +1062,11 @@ def synthesize_report_chapters(
 
 def _run_editor_qa_pass(
     brief: dict[str, Any],
+    brain: dict[str, Any] | None = None,
     llm_call_fn: Callable[[list[dict[str, Any]], bool], dict[str, Any]] | None = None,
     extract_json_fn: Callable[[str], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
-    """Stage 3: quick Chief Editor consistency check across headline, summary, and chapter leads/quotes."""
+    """Stage 3: Chief Editor QA auditing headline, decision_matrix vs calc_logs, chapters, and truncations."""
     chapters = brief.get("chapters") or []
     if not callable(llm_call_fn) or brief.get("_source") != "llm":
         return {"ok": False, "skipped": True}
@@ -1045,10 +1075,27 @@ def _run_editor_qa_pass(
         return {"ok": False, "skipped": True}
 
     extract_fn = extract_json_fn or _extract_json_fallback
+    calcs_compact = []
+    for c in ((brain or {}).get("calc_logs") or [])[-5:]:
+        if not isinstance(c, dict):
+            continue
+        res_s = ""
+        if c.get("result") is not None:
+            try:
+                res_s = json.dumps(c.get("result"), ensure_ascii=False)[:700]
+            except Exception:
+                res_s = str(c.get("result"))[:700]
+        calcs_compact.append({
+            "label": str(c.get("label") or "")[:90],
+            "result": res_s,
+            "stdout": str(c.get("stdout") or "")[:300],
+        })
     payload = {
         "headline": brief.get("headline"),
         "executive_summary": brief.get("executive_paragraphs") or [],
         "canonical_facts": brief.get("canonical_facts") or [],
+        "decision_matrix": brief.get("decision_matrix") or {},
+        "calc_logs": calcs_compact,
         "chapters": [
             {
                 "index": idx,
@@ -1060,19 +1107,20 @@ def _run_editor_qa_pass(
         ],
     }
     sys_msg = (
-        "你是出版前的总编终审（QA）。请只检查三件事：\n"
+        "你是出版前的总编终审（QA）。请逐项严格核查四件事：\n"
         "1. headline 是否与 executive_summary 结论方向完全一致（绝不能写反！）。\n"
-        "2. 各章 title / lead / pull_quote 是否违背 canonical_facts（例如把已标记不可靠的数据当铁证吹捧！）。\n"
-        "3. 是否存在截断残句或生硬的内部黑话（如 UCT/MCTS/红队第N轮/本波次/deep_dive）。\n"
-        "只输出需要修改的项；完全没问题就输出 `{\"fixed_headline\":\"\",\"chapter_fixes\":[]}`。\n"
+        "2. **decision_matrix 中的每个数字和百分比是否与 calc_logs 原始计算结果完全一致**！严防把 14.1% 错写成 1.4%、或把两套不同口径算账混拼在一张表里！如有误，必须在 `fixed_decision_matrix` 中输出统一采用同一套 calc_logs 口径重算的完整表格。\n"
+        "3. 各章 title / lead / pull_quote 是否违背 canonical_facts 或发生公司/数据张冠李戴（如把优衣库/Toray 算到 Inditex 头上）。\n"
+        "4. 是否存在截断残句或内部黑话（如 UCT/MCTS/红队第N轮/本波次/deep_dive/T1/T2）。\n"
+        "只输出需要修改的项；表格完全正确时 `fixed_decision_matrix` 置为 null。\n"
         "严格只输出一个合法 JSON 对象：\n"
-        '{"fixed_headline":"","chapter_fixes":[{"index":1,"title":"","lead":"","pull_quote":""}]}'
+        '{"fixed_headline":"","fixed_decision_matrix":null,"chapter_fixes":[{"index":1,"title":"","lead":"","pull_quote":""}]}'
     )
     try:
         resp = llm_call_fn(
             [
                 {"role": "system", "content": sys_msg},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)[:10000]},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)[:14000]},
             ],
             False,
         )
@@ -1085,6 +1133,17 @@ def _run_editor_qa_pass(
         if fh and len(fh) <= 80:
             brief["headline"] = fh
             fixed_n += 1
+        fdm = obj.get("fixed_decision_matrix")
+        if isinstance(fdm, dict):
+            f_cols = [str(x).strip()[:48] for x in (fdm.get("columns") or []) if x is not None][:8]
+            f_rows = [[str(c)[:160] for c in r[:len(f_cols)]] for r in (fdm.get("rows") or [])[:16] if isinstance(r, list) and r]
+            if len(f_cols) >= 2 and f_rows:
+                brief["decision_matrix"] = {
+                    "title": str(fdm.get("title") or (brief.get("decision_matrix") or {}).get("title") or "核心方案定量对比矩阵").strip()[:80],
+                    "columns": f_cols,
+                    "rows": f_rows,
+                }
+                fixed_n += 1
         for fx in (obj.get("chapter_fixes") or [])[:6]:
             if not isinstance(fx, dict):
                 continue

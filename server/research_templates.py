@@ -43,6 +43,24 @@ def _clean_thesis_text(text: Any) -> str:
     return s
 
 
+def _clean_reader_label(text: Any) -> str:
+    """Strip internal research jargon (T1/红队第N轮/UCT/MCTS/deep_dive) from visible subtitles & calc titles."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"[（(]\s*(?:回应)?红队第\s*\d+\s*轮[^）)]*[）)]", "", s)
+    s = re.sub(r"红队第\s*\d+\s*轮(?:盲点)?", "交叉质疑", s)
+    s = re.sub(r"\bT1\s*(\d+%)", r"一手实证 \1", s)
+    s = re.sub(r"\bT1\b", "一手实证", s)
+    s = re.sub(r"\bT2\b", "二级参考", s)
+    s = re.sub(r"\bT3\b", "背景线索", s)
+    s = re.sub(r"红队对抗|红队审稿", "独立交叉质疑", s)
+    s = re.sub(r"\bdeep_dive\b", "重点深挖", s)
+    s = re.sub(r"\b(?:UCT|MCTS)\b", "优先级评估", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
 def _render_inline_md(text: Any, known_eids: set[str] | None = None) -> str:
     """Safely HTML-escape text then render **bold**, `code`, and clickable [E#] citations (0 raw ** leaks)."""
     s = _esc(text)
@@ -58,6 +76,24 @@ def _render_inline_md(text: Any, known_eids: set[str] | None = None) -> str:
     s = re.sub(r"\*\*([^*\n]{1,600}?)\*\*", r"<strong>\1</strong>", s)
     # Remove any stray unbalanced ** markers outside code spans
     s = s.replace("**", "")
+
+    # Normalize multi-cite [E1, E2] or [E1、E2] -> [E1] [E2]
+    def _expand_multi_cite(m: re.Match[str]) -> str:
+        ids = re.findall(r"E\d+", m.group(1))
+        if ids and (known_eids is None or all(i in known_eids for i in ids)):
+            return " ".join(f"[{i}]" for i in ids)
+        return m.group(0)
+
+    s = re.sub(r"\[(E\d+(?:\s*[,，、;；]\s*E\d+)+)\]", _expand_multi_cite, s)
+
+    # Normalize malformed citations like [E24章节口径] -> [E24]
+    def _norm_malformed_cite(m: re.Match[str]) -> str:
+        eid = f"E{m.group(1)}"
+        if known_eids is None or eid in known_eids:
+            return f"[{eid}]"
+        return m.group(0)
+
+    s = re.sub(r"\[E(\d+)[^\]\d]{1,16}\]", _norm_malformed_cite, s)
 
     def _link_cite(m: re.Match[str]) -> str:
         eid = m.group(1)
@@ -336,7 +372,7 @@ def render_editorial_report_html(
         calc_items = "".join(
             f'<details class="calc-acc"><summary>'
             f'<span class="calc-tag">{"✓" if c.get("ok", True) else "!"}</span>'
-            f'<b>{_esc(c.get("label") or "定量验算")}</b>'
+            f'<b>{_esc(_clean_reader_label(c.get("label") or "定量验算"))}</b>'
             f'<span class="acc-hint">展开原始结果</span></summary>'
             f'<pre>{_esc(_format_calc_pretty(c))}</pre></details>'
             for c in calcs[-10:]
@@ -717,7 +753,7 @@ tr.ev-flash{{animation:evflash 2s ease}}
         <span class="tag mut">第 {int(brain.get('phase') or 1)} 阶段 · 共 {int(brain.get('wave_index') or 1)} 轮深挖</span>
       </div>
       <h1>{_render_inline_md(brief.get("headline") or rpt_title, known_eids)}</h1>
-      <div class="hero-title-sub">{_esc(rpt_title)} · {_esc(rpt_sub)}</div>
+      <div class="hero-title-sub">{_esc(rpt_title)} · {_esc(_clean_reader_label(rpt_sub))}</div>
       {hero_sum_html}
       <div class="rpt-actions">
         <button type="button" class="rbtn" id="btn-copy-md">📋 复制 Markdown 汇报版</button>
