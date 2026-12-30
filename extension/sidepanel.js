@@ -45,7 +45,90 @@
   let safetyMode = "auto";
   const safetyTrigger = $("#safety-trigger"), safetyMenu = $("#safety-menu"), safetyLabel = $("#safety-label");
   const followBtn = $("#btn-follow"), aiTabChip = $("#ai-tab-chip"), aiTabV = $("#ai-tab-v");
-  let followAi = true, aiTabId = 0;
+  const laneBar = $("#lane-bar"), laneBrowser = $("#lane-browser"), laneBrowserTxt = $("#lane-browser-txt"),
+        laneBrowserGo = $("#lane-browser-go"), laneApi = $("#lane-api"), laneQueue = $("#lane-queue"),
+        laneAnalysis = $("#lane-analysis"), bgModeBtn = $("#btn-bg-mode");
+  let followAi = true, aiTabId = 0, envBgMode = false, laneBrowserTabId = 0;
+  function renderBgModeBtn() {
+    if (!bgModeBtn) return;
+    bgModeBtn.dataset.on = envBgMode ? "1" : "0";
+    bgModeBtn.setAttribute("aria-pressed", envBgMode ? "true" : "false");
+    bgModeBtn.textContent = envBgMode ? "后台静默:开" : "后台静默";
+  }
+  function resetLaneBar(show) {
+    if (!laneBar) return;
+    laneBar.hidden = !show;
+    laneBrowserTabId = 0;
+    if (laneBrowser) laneBrowser.dataset.state = "idle";
+    if (laneBrowserTxt) laneBrowserTxt.textContent = "浏览器空闲 · 可自由使用";
+    if (laneBrowserGo) laneBrowserGo.hidden = true;
+    if (laneApi) { laneApi.dataset.state = "idle"; laneApi.textContent = "⚡ API 待命"; }
+    if (laneQueue) { laneQueue.dataset.state = "idle"; laneQueue.textContent = "🌐 队列 0/0"; }
+    if (laneAnalysis) { laneAnalysis.dataset.state = "idle"; laneAnalysis.textContent = "⚔️ 分析 待命"; }
+  }
+  function renderLaneBar(d) {
+    if (!laneBar || !d || typeof d !== "object") return;
+    if (busy) laneBar.hidden = false;
+    const br = d.browser || {};
+    const acting = br.status === "acting";
+    laneBrowserTabId = Number(br.tab_id || 0) || laneBrowserTabId;
+    if (laneBrowser) laneBrowser.dataset.state = acting ? "acting" : "idle";
+    if (laneBrowserTxt) {
+      laneBrowserTxt.textContent = acting
+        ? ("操控中 · " + (br.active_host || br.label || "网页"))
+        : ("浏览器空闲" + (Number(br.queue_len || 0) > 0 ? (" · 排队 " + br.queue_len) : " · 可自由使用"));
+    }
+    if (laneBrowserGo) laneBrowserGo.hidden = !(acting && laneBrowserTabId);
+    if (laneQueue) {
+      const ql = Number(br.queue_len || 0), cd = Number(br.completed || 0);
+      laneQueue.dataset.state = (acting || ql > 0) ? "running" : "idle";
+      laneQueue.textContent = "🌐 已读 " + cd + " / 队 " + ql;
+    }
+    const ap = d.api || {};
+    if (laneApi) {
+      const run = ap.status === "running";
+      laneApi.dataset.state = run ? "running" : "idle";
+      laneApi.textContent = run
+        ? ("⚡ API ×" + (ap.active_workers || 1) + " · " + (ap.label || "检索中"))
+        : ("⚡ API 已完 " + Number(ap.completed || 0));
+    }
+    const an = d.analysis || {};
+    if (laneAnalysis) {
+      const arun = an.status === "running";
+      laneAnalysis.dataset.state = arun ? "running" : "idle";
+      laneAnalysis.textContent = arun ? ("⚔️ " + (an.label || "分析中")) : ("⚔️ 分析 " + Number(an.completed || 0));
+    }
+  }
+  function updateBrowserLaneFromSw(m) {
+    if (!laneBar || !busy || !m) return;
+    laneBar.hidden = false;
+    const acting = !!m.active;
+    if (m.tabId) laneBrowserTabId = Number(m.tabId) || laneBrowserTabId;
+    if (laneBrowser) laneBrowser.dataset.state = acting ? "acting" : "idle";
+    if (laneBrowserTxt) laneBrowserTxt.textContent = acting ? (m.label || ("操控中 · " + (m.host || m.op || "网页"))) : "浏览器空闲 · 可自由使用";
+    if (laneBrowserGo) laneBrowserGo.hidden = !(acting && laneBrowserTabId);
+  }
+  try {
+    const _emP = chrome.runtime.sendMessage({ type: "envModeGet" });
+    if (_emP && typeof _emP.then === "function") {
+      _emP.then((r) => {
+        if (r && typeof r.background === "boolean") { envBgMode = r.background; renderBgModeBtn(); }
+      }).catch(() => {});
+    }
+  } catch (_) {}
+  if (bgModeBtn) {
+    bgModeBtn.addEventListener("click", () => {
+      envBgMode = !envBgMode;
+      renderBgModeBtn();
+      try { chrome.runtime.sendMessage({ type: "envModeSet", background: envBgMode }).catch(() => {}); } catch (_) {}
+    });
+  }
+  if (laneBrowserGo) {
+    laneBrowserGo.addEventListener("click", () => {
+      const tid = laneBrowserTabId || aiTabId;
+      if (tid) try { chrome.runtime.sendMessage({ type: "focusTab", tabId: tid }).catch(() => {}); } catch (_) {}
+    });
+  }
   function renderFollowBtn() {
     if (!followBtn) return;
     followBtn.dataset.on = followAi ? "1" : "0";
@@ -1973,6 +2056,7 @@
     if (msg.type === "sidePanelMode" && msg.mode && msg.mode !== mode) setMode(msg.mode, true);
     if (msg.type === "sidePanelStop" && busy) stopNow();
     if (msg.type === "aiFocusTab" && busy) showAiTabChip(msg);
+    if (msg.type === "browserLaneState" && busy) updateBrowserLaneFromSw(msg);
     if (msg.type === "activeTabChanged" && msg.tabId) {
       lastCtx = Object.assign({}, lastCtx || {}, { tab_id: Number(msg.tabId), url: msg.url || "", title: msg.title || "" });
       const tTxt = (lastCtx.title || lastCtx.url || "—") + (lastCtx.item_id ? " · 商品 " + lastCtx.item_id : "");
@@ -2318,6 +2402,7 @@
       }
       else if (ev === "plan") { renderPlan(sh, data); }
       else if (ev === "research_brain") { renderResearchBrain(sh, data); }
+      else if (ev === "research_lanes") { renderLaneBar(data); }
       else if (ev === "research_rsi") { renderResearchRsi(sh, data); }
       else if (ev === "step") {
         closeLiveThink(sh);
@@ -2348,7 +2433,7 @@
           if (acting) {
             state.usedBrowserInResearch = true;
             state.nonBrowserStreak = 0;
-          } else if (mode === "research" && followAi && state.usedBrowserInResearch) {
+          } else if (mode === "research" && followAi && !envBgMode && state.usedBrowserInResearch) {
             state.nonBrowserStreak += 1;
             if (state.nonBrowserStreak >= 2) {
               state.usedBrowserInResearch = false;
@@ -2552,6 +2637,7 @@
       needsHistorySummary = false;
     }
     syncPageFx(true, "thinking", "AI 正在理解任务…");
+    resetLaneBar(true);
     lastCtx.operator = cfg.operatorName || cfg.clientId || "";
     lastCtx.ext_version = chrome.runtime.getManifest().version;
     if (region) {
@@ -2631,7 +2717,7 @@
         setTurnStatus("unfinished", "任务未完成：" + friendly, { resume: true, resumeReason: friendly });
       }
     } finally {
-      if (sh && sh.timer) { clearInterval(sh.timer); sh.timer = null; } busy = false; curCtrl = null; _syncStore(); hideAiTabChip();
+      if (sh && sh.timer) { clearInterval(sh.timer); sh.timer = null; } busy = false; curCtrl = null; _syncStore(); hideAiTabChip(); resetLaneBar(false);
       const _hadHo = !!(_th && _th.state && _th.state.gotHandoff);
       const _fxEndLabel = turnStoppedManual ? "已停止" : (_hadHo ? "等待人工处理" : (turnUnfinishedReason ? "任务未完成" : "任务完成"));
       const _fxEndOpts = (turnUnfinishedReason || _hadHo) && !turnStoppedManual ? { error: true } : undefined;

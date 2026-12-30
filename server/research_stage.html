@@ -1650,12 +1650,23 @@ body.lens-on .dock{
     }
 
     const lb = $('live-bar');
-    if (live && isRunning) {
+    const lanes = b.lanes_state || null;
+    if ((live && isRunning) || (lanes && isRunning)) {
       lb.classList.add('on');
-      const stepTxt = '第 ' + (live.steps || 0) + ' 步';
-      const lbl = live.last_step_label ? esc(live.last_step_label) : '实时执行中';
-      const tool = live.last_step_tool ? `<span class="tool-tag mono">${esc(live.last_step_tool)}</span>` : '';
-      lb.innerHTML = `<span class="step-tag mono">${stepTxt}</span><span>${lbl}</span>${tool}`;
+      const stepTxt = live ? ('第 ' + (live.steps || 0) + ' 步') : '并发调度';
+      const lbl = live && live.last_step_label ? esc(live.last_step_label) : '多轨并行执行中';
+      const tool = live && live.last_step_tool ? `<span class="tool-tag mono">${esc(live.last_step_tool)}</span>` : '';
+      let laneHtml = '';
+      if (lanes && (lanes.api || lanes.browser || lanes.analysis)) {
+        const ap = lanes.api || {}, br = lanes.browser || {}, an = lanes.analysis || {};
+        const apTxt = ap.status === 'running' ? `⚡ API×${ap.active_workers || 1}` : `⚡ API ${ap.completed || 0}`;
+        const brTxt = br.status === 'acting' ? `🌐 操控·${esc(br.active_host || '页')}` : `🌐 空闲·队${br.queue_len || 0}/完${br.completed || 0}`;
+        const anTxt = an.status === 'running' ? `⚔️ ${esc(an.label || '计算中')}` : `⚔️ 分析${an.completed || 0}`;
+        laneHtml = `<span class="pill mono ${ap.status === 'running' ? 'sky' : ''}" style="font-size:10px;padding:1px 6px">${apTxt}</span>` +
+          `<span class="pill mono ${br.status === 'acting' ? 'warn' : 'ok'}" style="font-size:10px;padding:1px 6px">${brTxt}</span>` +
+          `<span class="pill mono ${an.status === 'running' ? 'sky' : ''}" style="font-size:10px;padding:1px 6px">${anTxt}</span>`;
+      }
+      lb.innerHTML = `<span class="step-tag mono">${stepTxt}</span><span>${lbl}</span>${tool}${laneHtml}`;
     } else {
       lb.classList.remove('on');
     }

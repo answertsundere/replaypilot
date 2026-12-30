@@ -2701,6 +2701,7 @@ def brain_ui_payload(brain: dict[str, Any], genome: dict[str, Any] | None = None
         ],
         "fetched_count": len(brain.get("fetched_urls") or []),
         "calc_count": len(calc_logs_raw),
+        "lanes_state": brain.get("lanes_state") or {},
         "wave_snapshots": list(brain.get("wave_snapshots") or [])[-18:],
         "timeline_events": sorted(
             (

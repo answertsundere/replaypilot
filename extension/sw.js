@@ -532,8 +532,55 @@ function agentTakeoverFx(a) {
   }
   return { ok: false, error: "unknown fx phase" };
 }
-// 0.23.1：整轮任务接管态保活（fxSession），避免每个微步 done 都熄灭呼吸光晕、或页面跳转/切标签被覆盖成 idle
+// 0.23.1：整轮任务接管态保活（fxSession）；0.59.0：按需借用 — thinking 态绝不向用户普通标签页打全屏呼吸光晕，仅在真正操控 browser_* 时亮目标页
 let fxActive = false, fxActiveState = "thinking", fxActiveLabel = "", fxActiveTabId = 0;
+let _lastActionBadge = "";
+const _pipelineTabs = new Map();
+function _syncActionBadge(mode) {
+  try {
+    const m = String(mode || "idle");
+    if (m === _lastActionBadge) return;
+    _lastActionBadge = m;
+    if (m === "acting") {
+      chrome.action.setBadgeBackgroundColor({ color: "#f59e0b" }).catch(() => {});
+      chrome.action.setBadgeText({ text: "ACT" }).catch(() => {});
+    } else if (m === "confirm" || m === "handoff") {
+      chrome.action.setBadgeBackgroundColor({ color: "#dc2626" }).catch(() => {});
+      chrome.action.setBadgeText({ text: "WAIT" }).catch(() => {});
+    } else if (m === "thinking") {
+      chrome.action.setBadgeBackgroundColor({ color: "#10b981" }).catch(() => {});
+      chrome.action.setBadgeText({ text: "BG" }).catch(() => {});
+    } else {
+      chrome.action.setBadgeText({ text: "" }).catch(() => {});
+    }
+  } catch (_) {}
+}
+function _broadcastBrowserLane(info) {
+  try {
+    chrome.runtime.sendMessage(Object.assign({ type: "browserLaneState", at: Date.now() }, info || {})).catch(() => {});
+  } catch (_) {}
+}
+async function _preloadPipelineTab(nextUrl) {
+  const nu = _normUrlNoHash(nextUrl);
+  if (!nu || !/^https?:\/\//i.test(nextUrl)) return;
+  const now = Date.now();
+  for (const [k, v] of _pipelineTabs.entries()) {
+    if (!v || now - (v.at || 0) > 120000) _pipelineTabs.delete(k);
+  }
+  if (_pipelineTabs.has(nu) || _pipelineTabs.size >= 2) return;
+  try {
+    const h = hostOfUrl(nextUrl);
+    if (!h) return;
+    let winId;
+    try { const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }); winId = w && w.id; } catch (_) {}
+    const createOpts = { url: nextUrl, active: false };
+    if (winId != null) createOpts.windowId = winId;
+    const t = await chrome.tabs.create(createOpts);
+    await aiGroupTab(t.id, t.windowId);
+    _pipelineTabs.set(nu, { tabId: t.id, host: h, at: Date.now() });
+    waitComplete(t.id, 6000).catch(() => {});
+  } catch (_) {}
+}
 // 0.29.0：视角跟随（followAi）+ 当前 AI 正在操作的标签页广播
 let followAi = true;
 let aiFocusTab = { tabId: 0, title: "", url: "", label: "", at: 0 };
@@ -672,23 +719,32 @@ async function fxSessionSet(a) {
   a = a || {};
   if (a.active) {
     fxActive = true;
-    fxActiveState = a.state === "acting" ? "acting" : "thinking";
-    fxActiveLabel = a.label || (fxActiveState === "acting" ? "AI 正在操作页面…" : "AI 正在思考…");
-    let tabId = Number(a.tabId) || 0;
-    if (!tabId) { try { tabId = await activeTabId(); } catch (_) { tabId = 0; } }
+    fxActiveState = a.state === "acting" ? "acting" : (a.state === "confirm" ? "confirm" : "thinking");
+    fxActiveLabel = a.label || (fxActiveState === "acting" ? "AI 正在操作页面…" : "AI 后台处理中…");
+    _syncActionBadge(fxActiveState);
+    if (fxActiveState !== "acting") {
+      // 0.59.0：后台思考/检索期间浏览器完全空闲，撤掉残留光晕，不再污染用户当前标签页
+      if (fxActiveTabId) {
+        const oldTid = fxActiveTabId;
+        fxActiveTabId = 0;
+        try { await pageFx(oldTid, fxIdleOn ? "idle" : "idle-hide", { label: fxIdleLabel || "待命中" }); } catch (_) {}
+      }
+      return { ok: true, active: true, state: fxActiveState, tabId: 0 };
+    }
+    const tabId = Number(a.tabId) || Number(aiFocusTab.tabId) || 0;
     if (tabId) {
       try {
         await assertWebTab(tabId);
         fxActiveTabId = tabId;
-        await pageFx(tabId, "start", { thinking: fxActiveState === "thinking", label: fxActiveLabel, keepTarget: true });
+        await pageFx(tabId, "start", { thinking: false, label: fxActiveLabel, keepTarget: true });
       } catch (_) {}
     }
     return { ok: true, active: true, state: fxActiveState, tabId: fxActiveTabId };
   }
   const prevTab = fxActiveTabId;
-  fxActive = false; fxActiveTabId = 0;
+  fxActive = false; fxActiveTabId = 0; fxActiveState = "idle";
+  _syncActionBadge("idle");
   let tid = Number(a.tabId) || prevTab || 0;
-  if (!tid) { try { tid = await activeTabId(); } catch (_) { tid = 0; } }
   if (tid) {
     try {
       await assertWebTab(tid);
@@ -1052,17 +1108,16 @@ async function pageFx(tabId, phase, data) {
       }
       return { ok: true, stealth: true, badge: true };
     }
-    try { await chrome.action.setBadgeText({ tabId, text: "" }); } catch (_) {}
   } catch (_) {}
   // 0.13.0：工作台开着（fxIdleOn）时把待命态带给 done/error —— 慢加载页面上页面可能还没 complete、
   // 从未收到过 idle 相位（onUpdated 才补挂），s.idle 就会是假，done 停留 1.6s 后灵动岛被隐藏而不是缩回。这里按 SW 侧真实开关兜底。
   const d = Object.assign({ phase, brandName: RUNTIME_CFG.brandName || "BrowserPilot" }, data || {});
   if (phase === "start" || phase === "target" || phase === "click" || phase === "scroll") {
-    if (fxActive) fxActiveTabId = tabId;
+    if (fxActive && fxActiveState === "acting") fxActiveTabId = tabId;
   }
-  if ((phase === "done" || phase === "error") && fxActive && !d.forceEnd) {
+  if ((phase === "done" || phase === "error") && fxActive && fxActiveState === "acting" && !d.forceEnd) {
     d.sessionActive = true;
-    d.sessionLabel = fxActiveLabel || "AI 正在思考下一步…";
+    d.sessionLabel = fxActiveLabel || "AI 正在操控页面…";
   }
   if (phase === "done" || phase === "error" || (phase === "ghost-hide" && d.dismiss)) { d.idleOn = !!fxIdleOn; d.idleLabel = fxIdleLabel; }
   try {
@@ -1129,18 +1184,24 @@ async function fxSweepStaleIfIdle() {
   } catch (_) { return 0; }
 }
 chrome.tabs.onActivated.addListener(({ tabId }) => {
-  if (fxActive) fxIdleApply(tabId).catch(() => {});
-  else if (fxIdleOn) fxIdleApply(tabId).catch(() => {});
+  if (fxActive && fxActiveState === "acting" && tabId === fxActiveTabId) fxIdleApply(tabId).catch(() => {});
+  else if (!fxActive && fxIdleOn) fxIdleApply(tabId).catch(() => {});
   try {
     chrome.tabs.get(tabId).then((t) => {
       if (t) chrome.runtime.sendMessage({ type: "activeTabChanged", tabId: t.id, url: t.url || "", title: t.title || "" }).catch(() => {});
     }).catch(() => {});
   } catch (_) {}
 });
-chrome.tabs.onRemoved.addListener((tabId) => { _clearPageOpsTab(tabId); delete _frameMap[tabId]; _clearTabBad(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => {
+  _clearPageOpsTab(tabId); delete _frameMap[tabId]; _clearTabBad(tabId);
+  for (const [k, v] of _pipelineTabs.entries()) { if (v && v.tabId === tabId) _pipelineTabs.delete(k); }
+});
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.status === "loading" || info.url) { delete _frameMap[tabId]; _clearPageOpsTab(tabId); _clearTabBad(tabId); }
-  if (info.status === "complete" && (fxActive || fxIdleOn)) fxIdleApply(tabId).catch(() => {});
+  if (info.status === "complete") {
+    if (fxActive && fxActiveState === "acting" && tabId === fxActiveTabId) fxIdleApply(tabId).catch(() => {});
+    else if (!fxActive && fxIdleOn) fxIdleApply(tabId).catch(() => {});
+  }
   if (tab && tab.active && (info.status === "complete" || info.title || info.url)) {
     try { chrome.runtime.sendMessage({ type: "activeTabChanged", tabId: tab.id, url: tab.url || "", title: tab.title || "" }).catch(() => {}); } catch (_) {}
   }
@@ -2306,6 +2367,14 @@ async function browserOp(op, a) {
   _tel = { observe_ms: 0, act_ms: 0, wait_ms: 0 };
   const t0 = Date.now();
   let out;
+  const _laneTracked = op !== "tabs" && op !== "login_sites" && op !== "login_state";
+  const _laneTid = Number(a.tab_id || 0);
+  const _laneHost = hostOfUrl(a.url || "");
+  if (_laneTracked && !_stopped()) {
+    _syncActionBadge("acting");
+    _broadcastBrowserLane({ active: true, op, tabId: _laneTid, host: _laneHost, url: String(a.url || "").slice(0, 200), label: "正在操控 · " + (_laneHost || op) });
+  }
+  try {
   if (_stopped()) out = { ok: false, error: "运营已停止操作", stopped: true };
   else {
     try { out = await _browserOp(op, a); }
@@ -2317,6 +2386,12 @@ async function browserOp(op, a) {
       } else {
         throw _eNav;
       }
+    }
+  }
+  } finally {
+    if (_laneTracked) {
+      _syncActionBadge(fxActive ? (fxActiveState === "confirm" ? "confirm" : "thinking") : "idle");
+      _broadcastBrowserLane({ active: false, op, tabId: (out && out.tab_id) || _laneTid, host: _laneHost, url: String((out && out.url) || a.url || "").slice(0, 200), label: "空闲 · 可自由使用" });
     }
   }
   // v0.32.0 组件飞轮：卡点上报中心挖掘，命中已验证生效配方时自动自愈并重试原动作一次
@@ -2349,9 +2424,114 @@ async function browserOp(op, a) {
   return out;
 }
 
+async function _readTabText(tabId, sel, maxC, off) {
+  return await _observe(inject(tabId, "ISOLATED", function (sel2, maxC2, off2) {
+    try {
+      const clean = (root) => {
+        if (!root) return "";
+        const clone = root.cloneNode(true);
+        clone.querySelectorAll("script,style,noscript,svg,template,canvas").forEach((n) => n.remove());
+        const parts = [];
+        clone.querySelectorAll("p,div,section,article,h1,h2,h3,h4,h5,h6,li,tr,br,blockquote,pre").forEach((n) => {
+          const t = (n.innerText || "").trim();
+          if (t) parts.push(t);
+        });
+        const joined = (parts.length ? parts.join("\n") : (clone.innerText || ""));
+        return joined.replace(/[ \t\u00a0]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+      };
+      let root = null;
+      if (sel2) {
+        try { root = document.querySelector(sel2); } catch (_) { return { ok: false, error: "bad_selector", selector: sel2 }; }
+        if (!root) return { ok: false, error: "selector_not_found", selector: sel2, url: location.href };
+      }
+      if (!root) root = document.querySelector("article, main, [role='main']");
+      let text = clean(root);
+      let scope = root ? "main/article" : "body";
+      if (text.length < 200) {
+        const btxt = clean(document.body);
+        if (btxt.length > text.length) { text = btxt; scope = "body"; }
+      }
+      const total = text.length;
+      const slice = text.slice(off2, off2 + maxC2);
+      const outLinks = [];
+      document.querySelectorAll("a[href]").forEach((el) => {
+        if (outLinks.length >= 40) return;
+        const h = el.href || "";
+        const t = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ");
+        if (/^https?:\/\//i.test(h) && t) outLinks.push({ text: t.slice(0, 80), url: h.slice(0, 300) });
+      });
+      return { ok: true, url: location.href, title: document.title || "", scope: scope, total_chars: total, offset: off2, returned_chars: slice.length, has_more: off2 + slice.length < total, text: slice, links: outLinks };
+    } catch (e) {
+      return { ok: false, error: "read_text_failed", message: String((e && e.message) || e) };
+    }
+  }, [sel, maxC, off]));
+}
+
 async function _browserOp(op, a) {
   a = a || {};
   switch (op) {
+    case "pipeline_read": {
+      const targetUrl = String(a.url || "").trim();
+      if (!/^https?:\/\//i.test(targetUrl)) return { ok: false, error: "bad_url" };
+      const nextUrl = String(a.next_url || "").trim();
+      const maxC = Math.max(1000, Math.min(Number(a.max_chars) || 14000, 30000));
+      const bg = a.background !== false;
+      const nu = _normUrlNoHash(targetUrl);
+      const host = hostOfUrl(targetUrl);
+      let tabId = 0, preloadedHit = false;
+      const hit = _pipelineTabs.get(nu);
+      if (hit && hit.tabId) {
+        try {
+          const tExist = await chrome.tabs.get(hit.tabId);
+          if (tExist && tExist.id) { tabId = tExist.id; preloadedHit = true; }
+        } catch (_) {}
+        _pipelineTabs.delete(nu);
+      }
+      if (!tabId) {
+        let winId;
+        try { const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }); winId = w && w.id; } catch (_) {}
+        try {
+          const winTabs = await chrome.tabs.query(winId != null ? { windowId: winId } : { currentWindow: true });
+          const gids = await aiGroupIds();
+          const preloadIds = new Set(Array.from(_pipelineTabs.values()).map((x) => x.tabId));
+          const reuse = winTabs.find((x) => gids.has(x.groupId) && !preloadIds.has(x.id) && hostOfUrl(x.url) === host)
+            || winTabs.find((x) => gids.has(x.groupId) && !preloadIds.has(x.id));
+          if (reuse && reuse.id) {
+            tabId = reuse.id;
+            await chrome.tabs.update(tabId, { url: targetUrl, active: !bg && _mayBringToFront("ai") && followAi });
+          }
+        } catch (_) {}
+        if (!tabId) {
+          const createOpts = { url: targetUrl, active: !bg && _mayBringToFront("ai") && followAi };
+          if (winId != null) createOpts.windowId = winId;
+          const tNew = await chrome.tabs.create(createOpts);
+          tabId = tNew.id;
+          await aiGroupTab(tabId, tNew.windowId);
+        }
+        await sleep(180);
+      }
+      await waitComplete(tabId, 8000);
+      await settle(tabId, { quiet_ms: 80 }, 450);
+      // Fire-and-forget cross-site 2nd tab preload while reading current tab
+      if (nextUrl && /^https?:\/\//i.test(nextUrl) && hostOfUrl(nextUrl) !== host) {
+        _preloadPipelineTab(nextUrl).catch(() => {});
+      }
+      if (!(await isStealthTab(tabId))) {
+        pageFx(tabId, "scan", { label: "后台专员精读 · " + host }).catch(() => {});
+      }
+      let out;
+      try {
+        out = await _readTabText(tabId, "", maxC, 0);
+      } finally {
+        pageFx(tabId, "idle-hide", {}).catch(() => {});
+      }
+      if (out && typeof out === "object") {
+        out.tab_id = tabId;
+        out.preloaded_hit = preloadedHit;
+        out.preloading_next = nextUrl && hostOfUrl(nextUrl) !== host ? nextUrl : "";
+      }
+      return out;
+    }
     case "open": {
       const action = String(a.action || "goto").toLowerCase();
       if (action === "back" || action === "forward" || action === "reload") {
@@ -2507,48 +2687,9 @@ async function _browserOp(op, a) {
       const sel = String(a.selector || "").slice(0, 300);
       let r;
       try {
-        r = await _observe(inject(tabId, "ISOLATED", function (sel2, maxC2, off2) {
-          try {
-            const clean = (root) => {
-              if (!root) return "";
-              const clone = root.cloneNode(true);
-              clone.querySelectorAll("script,style,noscript,svg,template,canvas").forEach((n) => n.remove());
-              const parts = [];
-              clone.querySelectorAll("p,div,section,article,h1,h2,h3,h4,h5,h6,li,tr,br,blockquote,pre").forEach((n) => {
-                const t = (n.innerText || "").trim();
-                if (t) parts.push(t);
-              });
-              const joined = (parts.length ? parts.join("\n") : (clone.innerText || ""));
-              return joined.replace(/[ \t\u00a0]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-            };
-            let root = null;
-            if (sel2) {
-              try { root = document.querySelector(sel2); } catch (_) { return { ok: false, error: "bad_selector", selector: sel2 }; }
-              if (!root) return { ok: false, error: "selector_not_found", selector: sel2, url: location.href };
-            }
-            if (!root) root = document.querySelector("article, main, [role='main']");
-            let text = clean(root);
-            let scope = root ? "main/article" : "body";
-            if (text.length < 200) {
-              const btxt = clean(document.body);
-              if (btxt.length > text.length) { text = btxt; scope = "body"; }
-            }
-            const total = text.length;
-            const slice = text.slice(off2, off2 + maxC2);
-            const outLinks = [];
-            document.querySelectorAll("a[href]").forEach((el) => {
-              if (outLinks.length >= 40) return;
-              const h = el.href || "";
-              const t = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ");
-              if (/^https?:\/\//i.test(h) && t) outLinks.push({ text: t.slice(0, 80), url: h.slice(0, 300) });
-            });
-            return { ok: true, url: location.href, title: document.title || "", scope: scope, total_chars: total, offset: off2, returned_chars: slice.length, has_more: off2 + slice.length < total, text: slice, links: outLinks };
-          } catch (e) {
-            return { ok: false, error: "read_text_failed", message: String((e && e.message) || e) };
-          }
-        }, [sel, maxC, off]));
+        r = await _readTabText(tabId, sel, maxC, off);
       } finally {
-        await pageFx(tabId, "done", { label: "已提取全文", sessionActive: fxActive, sessionLabel: fxActiveLabel });
+        await pageFx(tabId, "done", { label: "已提取全文", sessionActive: fxActive && fxActiveState === "acting", sessionLabel: fxActiveLabel });
       }
       return r;
     }
@@ -4367,6 +4508,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         followAi = !!msg.on;
         await chrome.storage.local.set({ followAi });
         return { ok: true, followAi };
+      }
+      case "envModeGet": {
+        const isBg = await _envModeNow();
+        return { ok: true, mode: isBg ? "background" : "focus", background: isBg };
+      }
+      case "envModeSet": {
+        const bg = !!msg.background;
+        await chrome.storage.local.set({ envMode: bg ? "background" : "focus" });
+        _envBackground = bg;
+        _envModeAt = Date.now();
+        return { ok: true, mode: bg ? "background" : "focus", background: bg };
       }
       case "focusTab": {
         const tid = Number(msg.tabId) || aiFocusTab.tabId;

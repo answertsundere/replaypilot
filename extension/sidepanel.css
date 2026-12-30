@@ -1434,3 +1434,40 @@ body[data-agent-state="confirm"]::after {
   border-radius: 8px; border: 1px solid rgba(255,255,255,.28);
   cursor: zoom-in; display: block;
 }
+/* 0.59.0: 3-lane live telemetry & on-demand browser occupancy bar */
+.lane-bar {
+  margin: 0 10px 6px; padding: 6px 8px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--bg-surface);
+  display: flex; flex-direction: column; gap: 5px; font-size: 11px; line-height: 1.3;
+}
+.lane-bar[hidden] { display: none; }
+.lane-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lane-browser {
+  flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px;
+  font-weight: 600; color: #047857; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-scheme="dark"] .lane-browser { color: #34d399; }
+.lane-browser[data-state="acting"] { color: #b45309; }
+[data-scheme="dark"] .lane-browser[data-state="acting"] { color: #fbbf24; }
+.lane-dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; flex: none; }
+.lane-browser[data-state="acting"] .lane-dot { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.24); animation: lanePulse 1.2s ease-in-out infinite; }
+.lane-b-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-go, .lane-bg-btn {
+  flex: none; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  border: 1px solid var(--border-strong); background: transparent; color: var(--fg-muted, #64748b); cursor: pointer;
+}
+.lane-go { color: #b45309; border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.10); }
+.lane-go[hidden] { display: none; }
+.lane-bg-btn[data-on="1"] { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.45); color: #047857; }
+[data-scheme="dark"] .lane-bg-btn[data-on="1"] { color: #34d399; }
+.lane-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.lane-pill {
+  padding: 2px 6px; border-radius: 6px; font-size: 10px;
+  border: 1px solid var(--border-subtle, var(--border-strong)); color: var(--fg-muted, #64748b);
+  background: rgba(148,163,184,.08); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lane-pill[data-state="running"] {
+  border-color: rgba(14,165,233,.45); background: rgba(14,165,233,.12); color: #0369a1; font-weight: 600;
+}
+[data-scheme="dark"] .lane-pill[data-state="running"] { color: #38bdf8; }
+@keyframes lanePulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }

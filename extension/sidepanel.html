@@ -160,6 +160,22 @@
   </div>
 </div>
 
+<!-- 0.59.0：三通道实时心跳条 & 浏览器真实占用灯 + 后台静默一键开关 -->
+<div class="lane-bar" id="lane-bar" hidden>
+  <div class="lane-row-top">
+    <span class="lane-browser" id="lane-browser" data-state="idle">
+      <span class="lane-dot" aria-hidden="true"></span>
+      <span class="lane-b-txt" id="lane-browser-txt">浏览器空闲 · 可自由使用</span>
+    </span>
+    <button type="button" class="lane-go" id="lane-browser-go" hidden title="立即切到 AI 正在操控的标签页">过去看 ↗</button>
+    <button type="button" class="lane-bg-btn" id="btn-bg-mode" data-on="0" aria-pressed="false" title="开启后 AI 仅在后台青色标签组静默采集，绝不抢占你当前标签页和窗口焦点">后台静默</button>
+  </div>
+  <div class="lane-pills" id="lane-pills">
+    <span class="lane-pill" id="lane-api" data-state="idle">⚡ API 待命</span>
+    <span class="lane-pill" id="lane-queue" data-state="idle">🌐 队列 0/0</span>
+    <span class="lane-pill" id="lane-analysis" data-state="idle">⚔️ 分析 待命</span>
+  </div>
+</div>
 <!-- 0.41.0：任务计划坞固定在侧栏底部（输入框上方），不随消息滚动 -->
 <div class="plan-dock" id="plan-dock" hidden></div>
 <!-- 0.42.0：本轮任务状态条（正在执行 / 已完成 / 未完成 / 已停止 / 等待验证） -->
