@@ -8,9 +8,9 @@
 
   window.__AGENT_PROFILE = {
     edition: "open",
-    brandShort: "BP",
-    brandName: "BrowserPilot",
-    brandFull: "BrowserPilot — AI Browser Copilot",
+    brandShort: "RP",
+    brandName: "ReplayPilot",
+    brandFull: "ReplayPilot — AI Browser Copilot",
     defaultDash: "http://127.0.0.1:18765",
     defaultMode: "browser",
     footerText: "BrowserPilot · Open-Source AI Browser Copilot (MIT)",

@@ -46,7 +46,7 @@
 
 ### 深度调研引擎、16 源采集、哨兵雷达与信息图（`v0.58.0`）
 
-> **[🌐 打开在线 Live Demo 展示页（完整交互式报告 + 高清信息图样例）](docs/demo/index.html)**
+> **[🌐 打开在线 Live Demo 展示页（完整交互式报告 + 高清信息图样例）](https://answertsundere.github.io/replaypilot/demo/)**
 
 - **16 源并发采集 + 富媒体深读（纯标准库，免登录开箱即用）**：内置 `bing`、`duckduckgo`、`baidu`、`bing_news`、`google_news`、`bilibili`、`v2ex`、`hn`、`github`、`sec`、`eastmoney`（实时股价/PE/市值）、`crossref`、`pubmed`、`arxiv`、`wiki` 及 7 套并发聚合包（`multi` / `news` / `academic` / `finance` / `tech` / `cn` / `social`）。支持 **V2EX 帖子+回复**、**B站详情+热评**、**YouTube 元数据+字幕** 提取，并可选零耦合桥接本机 `agent-reach` CLI。
 - **可插拔调研模板（`profiles/*.json`）**：内置 5 套 JSON 模板（通用认知、商业战略、技术架构、消费品/电商、财报/投资尽调），可在工作台在线复制/编辑，保存即热生效。
@@ -67,8 +67,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/demo/assets/demo-onepager.png" alt="核心算账对比与三大真相信息图" width="100%"></td>
-    <td width="50%"><img src="docs/demo/assets/demo-blueprint.png" alt="三阶段落地架构与护城河评级信息图" width="100%"></td>
+    <td width="50%"><img src="docs/demo/assets/demo-onepager.jpg" alt="核心算账对比与三大真相信息图" width="100%"></td>
+    <td width="50%"><img src="docs/demo/assets/demo-blueprint.jpg" alt="三阶段落地架构与护城河评级信息图" width="100%"></td>
   </tr>
 </table>
 
@@ -133,7 +133,7 @@
 
 ### 方式 A：Windows 免装 Python 一键包（推荐给运营和非开发同学）
 
-1. 打开 [**最新版本发布页（Latest）**](https://github.com/answertsundere/replaypilot/releases/latest)（认准绿色 **Latest** 标签，当前为 `v0.57.0`），下载其中的 **`browserpilot-extension-<版本号>.zip`**（例如 `browserpilot-extension-0.57.0.zip`），配合下方「方式 B」纯 Python 标准库后端（`python server/standalone.py`）即可开箱使用。
+1. 打开 [**最新版本发布页（Latest）**](https://github.com/answertsundere/replaypilot/releases/latest)（认准绿色 **Latest** 标签，当前为 `v0.58.0`），下载其中的 **`browserpilot-extension-<版本号>.zip`**（例如 `browserpilot-extension-0.58.0.zip`），配合下方「方式 B」纯 Python 标准库后端（`python server/standalone.py`）即可开箱使用。
 2. 双击 **`start.bat`**：它会启动内置的 `browserpilot-server-windows-x64.exe`（监听 `http://127.0.0.1:18765`）并自动打开本地管理后台 Hub。
 3. 打开 Chrome：
    - 地址栏输入 `chrome://extensions`，打开右上角 **开发者模式**。

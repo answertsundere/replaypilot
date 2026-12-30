@@ -2509,6 +2509,16 @@ def render_brain_prompt_tail(brain: dict[str, Any], genome: dict[str, Any], curr
         f"基因 v{genome.get('version', 1)} | 第 {int(brain.get('wave_index') or 1)} 波 | 方向 {len(dirs)}（活跃 {len(ranked)} / 剪枝 {sum(1 for d in dirs if d.get('status')=='pruned')}）"
         f" | 证据 {len(evs)}（T1:{t1_n} T2:{t2_n} T3:{t3_n}）| 假设 {len(hyps)}（待复审 {gate['unresolved_rejects']}）| 待追问 {len(qs)}（高优 {gate['open_high_questions']}）"
     ]
+    try:
+        import research_profiles as _rp
+        _pf = _rp.match_profile(str(brain.get("goal") or ""), str(brain.get("profile_id") or ""))
+        lines.append(
+            f"【研究模板：{_pf.get('name') or _pf.get('id')}】优先检索包：{','.join(_pf.get('preferred_search_packs') or ['multi'])}"
+            f" | 必覆维度：{'、'.join((_pf.get('core_dimensions') or [])[:3])}"
+            f" | 红队重点：{'；'.join((_pf.get('red_team_focus') or [])[:2])}"
+        )
+    except Exception:
+        pass
     if not gate["converged"]:
         lines.append("收敛门控未通过（严禁提前成稿）：" + "；".join(b["kind"] for b in gate["blockers"][:5]))
     if ranked:

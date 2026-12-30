@@ -329,6 +329,8 @@ try:
                 # ==== v0.30.0 Real Chrome E2E: SSE clean FIN without answer/done surfaces inline 断点续跑 button ====
                 class CutSse(BaseHTTPRequestHandler):
                     def do_GET(self):
+                        if "/api/ext/ai/stream" in self.path:
+                            self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
                         b = json.dumps({"ok": True, "profile": "open", "version": "0.31.0", "ai": {"model": "fake-sse"}}).encode("utf-8")
                         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
                     def do_POST(self):

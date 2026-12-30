@@ -111,6 +111,56 @@ def list_monitors(research_dir: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _extract_search_keywords(goal: str, headline: str, redlines: list[dict[str, str]]) -> list[str]:
+    """Extract concise, high-recall search phrases (never raw numeric conclusion sentences)."""
+    cands: list[str] = []
+    # 1. Clean core topic from goal first line
+    first_line = ""
+    for ln in str(goal or "").splitlines():
+        s = re.sub(r"^#+\s*", "", ln.strip())
+        if s:
+            first_line = s
+            break
+    topic = first_line or str(headline or "")
+    topic = re.sub(r"^(?:深度认知调研|深度调研任务|深度调研|调研任务|调研)\s*[:：]?\s*", "", topic)
+    topic = re.sub(r"[（(]\s*\d{4}\s*[–\-—~]\s*\d{4}\s*[）)]", " ", topic)
+    topic = re.sub(r"[：:—\-–]{1,2}.*$", "", topic)
+    # Remove quotes and grab compact noun phrases
+    quoted = re.findall(r'[“"「『]([^”"」』]{2,14})[”"」』]', topic)
+    if quoted:
+        cands.append(quoted[0].strip())
+    topic_clean = re.sub(r"[“”\"「」『』、，,。；;：:（）()\[\]【】]+", " ", topic).strip()
+    topic_clean = re.sub(r"\d+(?:\.\d+)?\s*(?:万元|亿元|万|亿|元|美元|%|倍|人|年|月|天|小时)", "", topic_clean).strip()
+    topic_clean = re.sub(r"\s+", " ", topic_clean)
+    if topic_clean:
+        # Take meaningful leading chunk <= 14 chars
+        cands.append(topic_clean[:14].strip())
+
+    # 2. Strip comparison thresholds and long quant tails from redline signals
+    for rl in (redlines or [])[:3]:
+        sig = str(rl.get("signal") or "").strip()
+        sig = re.sub(r"(?:连续(?:两|三|\d+)?个?(?:月|周|季|天)|单月|突破|超过|高于|低于|跌破|触发|未触发|达到|下降|上涨|增长).*$", "", sig)
+        sig = re.sub(r"[<>≥≤=]+\s*\d+.*", "", sig)
+        sig = re.sub(r"\d+(?:\.\d+)?\s*(?:万元|亿元|万|亿|%|倍|元|美元)", "", sig)
+        sig = re.sub(r"[\s，,、；;。：:（）()]+", " ", sig).strip()
+        if 2 <= len(sig) <= 14 and not re.fullmatch(r"\d+", sig):
+            cands.append(sig)
+
+    out: list[str] = []
+    seen = set()
+    for c in cands:
+        k = c.lower().strip()
+        if k and len(k) >= 2 and k not in seen:
+            seen.add(k)
+            out.append(c[:16].strip())
+        if len(out) >= 4:
+            break
+    if not out:
+        fallback = re.sub(r"\s+", " ", str(headline or topic or "行业动态"))[:12].strip()
+        out.append(fallback)
+    return out
+
+
 def create_monitor_from_run(
     research_dir: str,
     run_id: str,
@@ -142,8 +192,7 @@ def create_monitor_from_run(
     title = (title or rid)[:72]
 
     redlines = _clean_redlines(fs.get("early_warnings") or [])
-    # Derive high-signal search keywords from title + redline signal nouns
-    kws = _clean_keywords([re.sub(r"[：:].*$", "", title)[:24]] + [r["signal"][:24] for r in redlines[:3]], fallback=title)
+    kws = _extract_search_keywords(goal, title, redlines)
     custom_pdir = os.path.join(research_dir, "custom_profiles")
     prof = research_profiles.match_profile(goal, str(brain.get("profile_id") or ""), custom_dir=custom_pdir)
     packs = list(prof.get("preferred_search_packs") or ["news", "cn"])
@@ -178,6 +227,7 @@ def create_monitor_from_run(
         for existing in st["monitors"]:
             if existing.get("source_run_id") == rid:
                 existing["redlines"] = redlines or existing.get("redlines") or []
+                existing["keywords"] = kws or existing.get("keywords") or []
                 existing["updated_at"] = now
                 if webhook_url:
                     existing["webhook_url"] = str(webhook_url).strip()[:500]
@@ -556,6 +606,24 @@ def _is_due(mon: dict[str, Any], now_ts: float) -> bool:
         return True
     interval_sec = max(3600, int(mon.get("interval_hours") or 24) * 3600)
     return (now_ts - last_ts) >= interval_sec
+
+
+def start_scheduler_if_needed(
+    research_dir_fn: Callable[[], str],
+    active_runs_fn: Callable[[], list[dict[str, Any]]] | None = None,
+    llm_call_fn: Callable[[list[dict[str, Any]], bool], dict[str, Any]] | None = None,
+    poll_sec: int = 300,
+) -> bool:
+    """Eagerly start background sentinel scheduler if at least one monitor is enabled."""
+    if os.environ.get("BP_DISABLE_RADAR_SCHEDULER") == "1" or _SCHEDULER_STARTED:
+        return False
+    try:
+        rdir = research_dir_fn()
+        if not any(m.get("enabled", True) for m in list_monitors(rdir)):
+            return False
+    except Exception:
+        return False
+    return ensure_scheduler_started(research_dir_fn, active_runs_fn, llm_call_fn, poll_sec=poll_sec)
 
 
 def ensure_scheduler_started(

@@ -46,7 +46,7 @@ Most browser agents look impressive in a demo and get throttled, banned, or stuc
 
 ### Deep Research Engine, 16-Source Connectors, Sentinel Radar & Infographics (`v0.58.0`)
 
-> **[🌐 Open the Live Demo Showcase (interactive sample report + crisp infographics)](docs/demo/index.html)**
+> **[🌐 Open the Live Demo Showcase (interactive sample report + crisp infographics)](https://answertsundere.github.io/replaypilot/demo/)**
 
 - **16 Free Native Sources + Rich-Media Readers (pure Python stdlib)**: Built-in `bing`, `duckduckgo`, `baidu`, `bing_news`, `google_news`, `bilibili`, `v2ex`, `hn`, `github`, `sec`, `eastmoney` (live quotes/PE/market cap), `crossref`, `pubmed`, `arxiv`, `wiki`, plus 7 concurrent packs (`multi`, `news`, `academic`, `finance`, `tech`, `cn`, `social`). Automatically extracts **V2EX threads + replies**, **Bilibili metadata + hot comments**, and **YouTube metadata + captions**, with optional zero-coupling fallback to a local `agent-reach` CLI.
 - **Declarative Research Profiles (`profiles/*.json`)**: 5 built-in JSON templates (default, business strategy, tech architecture, consumer brand, equity/company diligence) — clone and edit directly in the workbench with instant hot-reload.
@@ -67,8 +67,8 @@ Most browser agents look impressive in a demo and get throttled, banned, or stuc
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/demo/assets/demo-onepager.png" alt="One-pager quantitative comparison infographic" width="100%"></td>
-    <td width="50%"><img src="docs/demo/assets/demo-blueprint.png" alt="Execution roadmap and moat rating infographic" width="100%"></td>
+    <td width="50%"><img src="docs/demo/assets/demo-onepager.jpg" alt="One-pager quantitative comparison infographic" width="100%"></td>
+    <td width="50%"><img src="docs/demo/assets/demo-blueprint.jpg" alt="Execution roadmap and moat rating infographic" width="100%"></td>
   </tr>
 </table>
 
@@ -133,7 +133,7 @@ You need two pieces: a **tiny local backend** on `127.0.0.1:18765` and the **unp
 
 ### Option A — Windows zero-install bundle (recommended, no Python required)
 
-1. Open the [**Latest release page**](https://github.com/answertsundere/replaypilot/releases/latest) (green **Latest** badge — currently `v0.57.0`) and download **`browserpilot-extension-<version>.zip`** (e.g. `browserpilot-extension-0.57.0.zip`) — or clone the repo to run the pure-Python stdlib backend (`python server/standalone.py`).
+1. Open the [**Latest release page**](https://github.com/answertsundere/replaypilot/releases/latest) (green **Latest** badge — currently `v0.58.0`) and download **`browserpilot-extension-<version>.zip`** (e.g. `browserpilot-extension-0.58.0.zip`) — or clone the repo to run the pure-Python stdlib backend (`python server/standalone.py`).
 2. Double-click **`start.bat`**. It starts the bundled `browserpilot-server-windows-x64.exe` on `http://127.0.0.1:18765` and opens the local Hub.
 3. Load the extension in Chrome:
    - Open `chrome://extensions` and enable **Developer mode** (top right).

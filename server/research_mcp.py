@@ -202,10 +202,21 @@ class ResearchMcpServer:
         }
 
 
+def _auto_detect_dir(env_key: str, candidates: list[str], fallback: str) -> str:
+    env_val = str(os.environ.get(env_key) or "").strip()
+    if env_val:
+        return env_val
+    for cand in candidates:
+        full = os.path.normpath(os.path.join(HERE, cand))
+        if os.path.isdir(full):
+            return full
+    return os.path.normpath(os.path.join(HERE, fallback))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="BrowserPilot Research MCP Server (stdio)")
-    parser.add_argument("--research-dir", default=os.environ.get("BP_RESEARCH_DIR") or os.path.join(HERE, "data", "research"))
-    parser.add_argument("--artifact-dir", default=os.environ.get("BP_ARTIFACT_DIR") or os.path.join(HERE, "data", "artifacts"))
+    parser.add_argument("--research-dir", default=_auto_detect_dir("BP_RESEARCH_DIR", ["research_data", "data/research", "../research_data", "../data/research"], "data/research"))
+    parser.add_argument("--artifact-dir", default=_auto_detect_dir("BP_ARTIFACT_DIR", ["artifacts", "data/artifacts", "../artifacts", "../data/artifacts"], "data/artifacts"))
     parser.add_argument("--profiles-dir", default=os.environ.get("BP_PROFILES_DIR") or research_profiles.default_profiles_dir())
     args = parser.parse_args(argv)
 

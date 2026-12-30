@@ -119,7 +119,7 @@ CFG = {
     "trace_dom": False,        # 动作失败时是否抓取脱敏页面 HTML 存夹具（默认关；browser_click/browser_type 可按次传 trace_dom=true）
     "evolve_patterns": os.path.join(os.path.dirname(HERE), "evolve", "patterns.json"),   # distill.py 产出：{host_tips:{host:[...]}, main_selector:{host:css}}
     "sensitive_guard": True,   # 敏感页（支付/验证码等 URL 与内容级）拦截 browser_eval 与带 submit 的 browser_type（返回 blocked+reason）
-    "allow_login_auto": True, "skills_enabled": True, "skill_auto_run": False, "skill_auto_heal": True, "skills_dir": os.environ.get("BP_SKILLS_DIR", ""), "cors_origins": [], "model_heal": "", "model_fast": "", "model_critic": "", "editor_model": "", "editor_ai_url": "", "editor_api_key": "", "editor_protocol": "", "model_routes": {},  # 0.13.0 默认放开登录页自动登录与表单提交（支付/银行卡/验证码仍保持拦截）
+    "allow_login_auto": True, "skills_enabled": True, "skill_auto_run": False, "skill_auto_heal": True, "skills_dir": os.environ.get("BP_SKILLS_DIR", ""), "cors_origins": [], "model_heal": "", "model_fast": "", "model_critic": "", "editor_model": "", "editor_ai_url": "", "editor_api_key": "", "editor_protocol": "", "image_api_url": "", "image_api_key": "", "image_model": "", "model_routes": {},  # 0.13.0 默认放开登录页自动登录与表单提交（支付/银行卡/验证码仍保持拦截）
 }
 
 
@@ -144,7 +144,7 @@ def _load_cfg():
         if _ed_val:
             CFG["editor_model"] = _ed_val
             break
-    for _ee, _ek in (("BP_EDITOR_AI_URL", "editor_ai_url"), ("BP_EDITOR_API_KEY", "editor_api_key"), ("BP_EDITOR_PROTOCOL", "editor_protocol")):
+    for _ee, _ek in (("BP_EDITOR_AI_URL", "editor_ai_url"), ("BP_EDITOR_API_KEY", "editor_api_key"), ("BP_EDITOR_PROTOCOL", "editor_protocol"), ("BP_IMAGE_API_URL", "image_api_url"), ("BP_IMAGE_API_KEY", "image_api_key"), ("BP_IMAGE_MODEL", "image_model")):
         _ev = os.environ.get(_ee, "").strip()
         if _ev:
             CFG[_ek] = _ev
@@ -2515,11 +2515,11 @@ TOOLS = [
           "base_version": {"type": "integer", "description": "可选：乐观锁基准版本号，用于防止并发覆盖"},
           "note": {"type": "string", "description": "可选：本次修改说明，显示在版本历史中"},
           "patch_ops": {"type": "array", "description": "可选：小步原地修改列表，元素为 {op:'replace',old, new, count?}（old 必须在当前 HTML 中原样存在）/ {op:'append_css', css} / {op:'append_js', js} / {op:'set_title', title}", "items": {"type": "object"}}}, ["kind", "title"]),
-    _fn("web_search", "【联网搜索】用搜索引擎查公开网页（返回标题/URL/摘要）。当运营没给具体网址、需要查最新资讯/资料/竞品动态/背景信息时主动使用；拿到候选链接后用 web_fetch 读正文，或用 browser_open 在浏览器打开。",
+    _fn("web_search", "【多源联网搜索（16 源 + 7 套并发聚合包）】支持全网、新闻、学术论文、SEC 财报、东财行情、B站/V2EX/HN 社区、GitHub 与维基百科。调研时优先使用 multi / academic / finance / tech / news / cn / social 并发获取多源一手线索；拿到链接后用 web_fetch 或 web_fetch_batch 精读全文。",
         {"query": {"type": "string", "description": "搜索关键词（支持中英文、站点限定 site: 等语法）"},
          "max_results": {"type": "integer", "description": "返回条数，默认 8，最多 20"},
-         "engine": {"type": "string", "enum": ["auto", "bing", "duckduckgo"], "description": "默认 auto"}}, ["query"]),
-    _fn("web_fetch", "【读网页正文】直接抓取公开网页并抽取标题与正文全文（默认一次最多 2 万字，用 offset 参数继续读后半部分；返回 links 链接列表）。适合读新闻、文章、公告、文档；若返回 empty_content 或正文很少说明页面靠 JS 渲染或需登录，改用 browser_open 后 browser_read。",
+         "engine": {"type": "string", "enum": ["auto", "multi", "news", "academic", "finance", "tech", "cn", "social", "bing", "duckduckgo", "baidu", "bing_news", "google_news", "bilibili", "v2ex", "eastmoney", "sec", "crossref", "pubmed", "arxiv", "hn", "github", "wiki", "wiki_en", "wiki_zh", "agent_reach"], "description": "auto 默认；multi 全能并发；social(B站+V2EX+HN)；cn(百度+B站+新闻+中文Wiki)；finance(SEC+东财行情+新闻+Wiki)；tech(GitHub+HN+V2EX+学术)；academic(Crossref/PubMed/arXiv)；news(Bing+Google News)；agent_reach 需本机已装 CLI"}}, ["query"]),
+    _fn("web_fetch", "【读网页正文与富媒体深读】直接抓取公开网页并抽取标题与正文全文（支持 offset 分页）；对 V2EX 帖子自动附带前 30 条回复、B站视频自动提取统计与热评、YouTube 视频自动尝试提取字幕逐字稿；若返回 empty_content 说明靠 JS 渲染或需登录，改用 browser_open 后 browser_read。",
         {"url": {"type": "string", "description": "完整 http(s) 网址"},
          "max_chars": {"type": "integer", "description": "本次读取字符数，默认 20000，范围 1000~40000"},
          "offset": {"type": "integer", "description": "从第几个字符开始读（长文翻页用），默认 0"}}, ["url"]),
@@ -8173,7 +8173,7 @@ def handle_get(handler, p, qs):
                    "max_tokens": int(CFG.get("max_tokens") or 16384), "has_api_key": bool(str(CFG.get("ai_api_key") or "").strip()), "skill_auto_heal": bool(CFG.get("skill_auto_heal", True)),
                    "ai_protocol": "openai" if _use_openai() else "ollama",
                    "think": bool(CFG.get("think", True)), "model_routes": dict(CFG.get("model_routes") or {}),
-                   "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "model_critic": str(CFG.get("model_critic") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""), "editor_ai_url": str(CFG.get("editor_ai_url") or ""), "editor_protocol": str(CFG.get("editor_protocol") or ""), "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()),
+                   "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "model_critic": str(CFG.get("model_critic") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""), "editor_ai_url": str(CFG.get("editor_ai_url") or ""), "editor_protocol": str(CFG.get("editor_protocol") or ""), "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()), "image_api_url": str(CFG.get("image_api_url") or ""), "image_model": str(CFG.get("image_model") or ""), "has_image_api_key": bool(str(CFG.get("image_api_key") or "").strip()),
                    "evolve_paths": {"trace_dir": _trace_dir(), "patterns": str(CFG.get("evolve_patterns") or ""), "patterns_loaded": bool(_patterns()), "capture": bool(CFG.get("evolve_capture", True))}}
         if not _is_open_profile():
             cfg_out["groups_hint"] = "业务后台页面里每行商品旁有「＋对比组」按钮；侧栏可直接提问"
@@ -8188,11 +8188,12 @@ def handle_get(handler, p, qs):
                   "release": rel, "conversations": len(_conversations),
                   "confirm_mode": str(CFG.get("confirm_mode", "off")),
                   "ai_protocol": "openai" if _use_openai() else "ollama",
-                  "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""), "editor_ai_url": str(CFG.get("editor_ai_url") or ""), "editor_protocol": str(CFG.get("editor_protocol") or ""), "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()),
+                  "vision_enabled": bool(CFG.get("vision_enabled", True)), "skills_enabled": bool(CFG.get("skills_enabled", True)), "model_fast": str(CFG.get("model_fast") or ""), "model_heal": str(CFG.get("model_heal") or ""), "editor_model": str(CFG.get("editor_model") or CFG.get("model_editor") or ""), "editor_ai_url": str(CFG.get("editor_ai_url") or ""), "editor_protocol": str(CFG.get("editor_protocol") or ""), "has_editor_api_key": bool(str(CFG.get("editor_api_key") or "").strip()), "image_api_url": str(CFG.get("image_api_url") or ""), "image_model": str(CFG.get("image_model") or ""), "has_image_api_key": bool(str(CFG.get("image_api_key") or "").strip()),
                   "time": dt.datetime.now().isoformat(timespec="seconds")}
         if not _is_open_profile():
             st_out["integrations"] = {"jst": {"configured": jst_stub.configured(), "readonly": True, "agent": jst_stub.AGENT},
                                       "image-relay": {"configured": True, "relay": img_stub.BASE}}
+        __import__("research_radar").start_scheduler_if_needed(_research_dir, lambda: _RUN_MANAGER.list_active(recent_sec=300.0), _editor_llm_call)
         return _send_json(handler, st_out)
     if p == "/api/ext/jst/catalog":
         return _send_json(handler, {"ok": True, "readonly": True, "agent": jst_stub.AGENT,
@@ -8600,10 +8601,16 @@ def handle_post(handler, p, body):
                     return _send_json(handler, {"ok": False, "error": "plan_mode 只能是 auto / always / off / manual"}, code=400)
                 CFG["plan_mode"] = _pmv
                 changed.append("plan_mode")
-            for skey in ("model_fast", "model_heal", "model_critic", "editor_model", "editor_ai_url", "confirm_mode"):
+            for skey in ("model_fast", "model_heal", "model_critic", "editor_model", "editor_ai_url", "image_api_url", "image_model", "confirm_mode"):
                 if skey in body:
-                    CFG[skey] = str(body.get(skey) or "").strip()[:240 if skey == "editor_ai_url" else 120]
+                    CFG[skey] = str(body.get(skey) or "").strip()[:240 if skey in ("editor_ai_url", "image_api_url") else 120]
                     changed.append(skey)
+            if body.get("clear_image_api_key"):
+                CFG["image_api_key"] = ""
+                changed.append("image_api_key")
+            elif str(body.get("image_api_key") or "").strip():
+                CFG["image_api_key"] = str(body.get("image_api_key") or "").strip()[:400]
+                changed.append("image_api_key")
             if "editor_protocol" in body:
                 _ep = str(body.get("editor_protocol") or "").strip().lower()
                 if _ep not in ("", "openai", "ollama"):
@@ -8645,12 +8652,13 @@ def handle_post(handler, p, body):
                     if os.path.isfile(CFG_FILE):
                         with open(CFG_FILE, "r", encoding="utf-8") as f:
                             on_disk = json.load(f) or {}
-                    for k in ("ai_url", "ai_protocol", "model", "max_tokens", "max_turn_sec", "stall_limit", "repeat_limit", "plan_mode", "native_agent", "skill_auto_run", "sop_inject", "host_tips_inject", "allow_login_auto", "skills_enabled", "skill_auto_heal", "vision_enabled", "think", "model_fast", "model_heal", "model_critic", "editor_model", "editor_ai_url", "editor_protocol", "confirm_mode", "model_routes"):
+                    for k in ("ai_url", "ai_protocol", "model", "max_tokens", "max_turn_sec", "stall_limit", "repeat_limit", "plan_mode", "native_agent", "skill_auto_run", "sop_inject", "host_tips_inject", "allow_login_auto", "skills_enabled", "skill_auto_heal", "vision_enabled", "think", "model_fast", "model_heal", "model_critic", "editor_model", "editor_ai_url", "editor_protocol", "image_api_url", "image_model", "confirm_mode", "model_routes"):
                         if k in CFG:
                             on_disk[k] = CFG[k]
                     if body.get("persist_key", True):
                         on_disk["ai_api_key"] = CFG.get("ai_api_key", "")
                         on_disk["editor_api_key"] = CFG.get("editor_api_key", "")
+                        on_disk["image_api_key"] = CFG.get("image_api_key", "")
                     os.makedirs(os.path.dirname(CFG_FILE), exist_ok=True)
                     tmp_p = CFG_FILE + ".tmp"
                     with open(tmp_p, "w", encoding="utf-8") as f:
